@@ -258,12 +258,12 @@ export default function Explorer() {
 
   return (
     <div className="flex h-full flex-col bg-panel">
-      <div className="flex h-10 shrink-0 items-center justify-between pr-2 pl-4">
-        <span className="truncate text-[11px] font-semibold tracking-wider text-muted uppercase">Explorer</span>
+      <div className="flex h-10 shrink-0 items-center justify-between pl-4">
+        <span className="truncate text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">Explorer</span>
         <div className="flex">
           {actions.map(({ label, icon: Icon, run }) => (
             <Tooltip key={label} label={label}>
-              <Button size="icon" aria-label={label} onClick={run}>
+              <Button className={"mr-1"} size="icon" aria-label={label} onClick={run}>
                 <Icon className="size-4" />
               </Button>
             </Tooltip>

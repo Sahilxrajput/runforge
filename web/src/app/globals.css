@@ -120,7 +120,8 @@ body {
   --primary-foreground: #14201c;
   --secondary: #262b34;
   --secondary-foreground: #d5d9e0;
-  --muted: #262b34;
+  /* --muted: #262b34; */
+  --muted: #949dab;
   --muted-foreground: #949dab;
   --accent: #2c323c;
   --accent-foreground: #e4e7ec;

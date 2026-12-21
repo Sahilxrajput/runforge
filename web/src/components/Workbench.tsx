@@ -12,131 +12,136 @@ import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { languageFor } from "@/lib/languages";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/store/workspace";
+import { ProjectSwitcher } from "./project-switcher";
 
 const toggle = (panel: ImperativePanelHandle | null) => {
-  if (!panel) return;
-  if (panel.isCollapsed()) panel.expand(15);
-  else panel.collapse();
+    if (!panel) return;
+    if (panel.isCollapsed()) panel.expand(15);
+    else panel.collapse();
 };
 
 function Handle({ horizontal }: { horizontal?: boolean }) {
-  return (
-    <PanelResizeHandle
-      className={cn(
-        "relative bg-border transition-colors after:absolute after:z-10 data-[resize-handle-state=drag]:bg-primary data-[resize-handle-state=hover]:bg-primary",
-        horizontal ? "h-px after:inset-x-0 after:-inset-y-1" : "w-px after:inset-y-0 after:-inset-x-1",
-      )}
-    />
-  );
+    return (
+        <PanelResizeHandle
+            className={cn(
+                "relative bg-border transition-colors after:absolute after:z-10 data-[resize-handle-state=drag]:bg-primary data-[resize-handle-state=hover]:bg-primary",
+                horizontal ? "h-px after:inset-x-0 after:-inset-y-1" : "w-px after:inset-y-0 after:-inset-x-1",
+            )}
+        />
+    );
 }
 
 export default function Workbench() {
-  const sidebar = useRef<ImperativePanelHandle>(null);
-  const terminal = useRef<ImperativePanelHandle>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [terminalOpen, setTerminalOpen] = useState(true);
-  const [cursor, setCursor] = useState({ line: 1, column: 1 });
-  const activePath = useWorkspace((s) => s.activePath);
-  const onCursor = useCallback((line: number, column: number) => setCursor({ line, column }), []);
+    const sidebar = useRef<ImperativePanelHandle>(null);
+    const terminal = useRef<ImperativePanelHandle>(null);
+    const [sidebarOpen, setSidebarOpen] = useState(true);
+    const [terminalOpen, setTerminalOpen] = useState(true);
+    const [cursor, setCursor] = useState({ line: 1, column: 1 });
+    const activePath = useWorkspace((s) => s.activePath);
+    const onCursor = useCallback((line: number, column: number) => setCursor({ line, column }), []);
 
-  useEffect(() => {
-    // Capture phase, so the shortcuts work while the editor or terminal has focus.
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (!mod) return;
-      if (e.code === "KeyB") toggle(sidebar.current);
-      else if (e.code === "Backquote" || e.code === "KeyJ") toggle(terminal.current);
-      else if (e.code !== "KeyS") return; // Files save automatically; just block the browser dialog.
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+    useEffect(() => {
+        // Capture phase, so the shortcuts work while the editor or terminal has focus.
+        const onKey = (e: KeyboardEvent) => {
+            const mod = e.ctrlKey || e.metaKey;
+            if (!mod) return;
+            if (e.code === "KeyB") toggle(sidebar.current);
+            else if (e.code === "Backquote" || e.code === "KeyJ") toggle(terminal.current);
+            else if (e.code !== "KeyS") return; // Files save automatically; just block the browser dialog.
+            e.preventDefault();
+            e.stopPropagation();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, []);
 
-  const activity = [
-    { label: "Explorer (Ctrl+B)", icon: Files, on: sidebarOpen, run: () => toggle(sidebar.current) },
-    { label: "Terminal (Ctrl+`)", icon: SquareTerminal, on: terminalOpen, run: () => toggle(terminal.current) },
-  ];
+    const activity = [
+        { label: "Explorer (Ctrl+B)", icon: Files, on: sidebarOpen, run: () => toggle(sidebar.current) },
+        { label: "Terminal (Ctrl+`)", icon: SquareTerminal, on: terminalOpen, run: () => toggle(terminal.current) },
+    ];
 
-  return (
-    <TooltipProvider delayDuration={300}>
-      <div className="flex h-dvh flex-col">
-        <div className="flex min-h-0 flex-1">
-          <aside className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-border bg-panel py-2">
-            {activity.map(({ label, icon: Icon, on, run }) => (
-              <Tooltip key={label} label={label} side="right">
-                <Button size="icon" className={cn("size-9", on && "text-foreground")} aria-label={label} aria-pressed={on} onClick={run}>
-                  <Icon className="size-5" strokeWidth={1.6} />
-                </Button>
-              </Tooltip>
-            ))}
-          </aside>
+    return (
+        <TooltipProvider delayDuration={300}>
+            <div className="flex h-dvh flex-col">
+                {/* <header className="flex h-11 shrink-0 items-center justify-between border-b border-border bg-panel px-4">
+                    <span className="text-sm font-semibold">RunForge</span>
+                    <ProjectSwitcher />
+                </header> */}
+                <div className="flex min-h-0 flex-1">
+                    <aside className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-border bg-panel py-2">
+                        {activity.map(({ label, icon: Icon, on, run }) => (
+                            <Tooltip key={label} label={label} side="right">
+                                <Button size="icon" className={cn("size-9", on && "text-foreground")} aria-label={label} aria-pressed={on} onClick={run}>
+                                    <Icon className="size-5" strokeWidth={1.6} />
+                                </Button>
+                            </Tooltip>
+                        ))}
+                    </aside>
 
-          <PanelGroup direction="horizontal" autoSaveId="code-editor:columns" className="min-w-0 flex-1">
-            <Panel
-              ref={sidebar}
-              id="sidebar"
-              order={1}
-              defaultSize={20}
-              minSize={12}
-              maxSize={45}
-              collapsible
-              onCollapse={() => setSidebarOpen(false)}
-              onExpand={() => setSidebarOpen(true)}
-            >
-              <Explorer />
-            </Panel>
-            <Handle />
-            <Panel id="main" order={2} minSize={30}>
-              <PanelGroup direction="vertical" autoSaveId="code-editor:rows">
-                <Panel id="editor" order={1} minSize={15}>
-                  <EditorArea onCursor={onCursor} />
-                </Panel>
-                <Handle horizontal />
-                <Panel
-                  ref={terminal}
-                  id="terminal"
-                  order={2}
-                  defaultSize={32}
-                  minSize={12}
-                  maxSize={80}
-                  collapsible
-                  onCollapse={() => setTerminalOpen(false)}
-                  onExpand={() => setTerminalOpen(true)}
-                >
-                  {/* Stays mounted while collapsed so history survives hiding it. */}
-                  <section aria-label="Terminal" className={cn("flex h-full flex-col bg-panel", !terminalOpen && "hidden")}>
-                    <header className="flex h-9 shrink-0 items-center justify-between pr-2 pl-4">
-                      <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">Terminal</span>
-                      <Button size="icon" aria-label="Hide terminal" onClick={() => terminal.current?.collapse()}>
-                        <ChevronDown className="size-4" />
-                      </Button>
-                    </header>
-                    <div className="min-h-0 flex-1 pb-2 pl-4">
-                      <Terminal visible={terminalOpen} />
-                    </div>
-                  </section>
-                </Panel>
-              </PanelGroup>
-            </Panel>
-          </PanelGroup>
-        </div>
+                    <PanelGroup direction="horizontal" autoSaveId="code-editor:columns" className="min-w-0 flex-1">
+                        <Panel
+                            ref={sidebar}
+                            id="sidebar"
+                            order={1}
+                            defaultSize={20}
+                            minSize={12}
+                            maxSize={45}
+                            collapsible
+                            onCollapse={() => setSidebarOpen(false)}
+                            onExpand={() => setSidebarOpen(true)}
+                        >
+                            <Explorer />
+                        </Panel>
+                        <Handle />
+                        <Panel id="main" order={2} minSize={30}>
+                            <PanelGroup direction="vertical" autoSaveId="code-editor:rows">
+                                <Panel id="editor" order={1} minSize={15}>
+                                    <EditorArea onCursor={onCursor} />
+                                </Panel>
+                                <Handle horizontal />
+                                <Panel
+                                    ref={terminal}
+                                    id="terminal"
+                                    order={2}
+                                    defaultSize={32}
+                                    minSize={12}
+                                    maxSize={80}
+                                    collapsible
+                                    onCollapse={() => setTerminalOpen(false)}
+                                    onExpand={() => setTerminalOpen(true)}
+                                >
+                                    {/* Stays mounted while collapsed so history survives hiding it. */}
+                                    <section aria-label="Terminal" className={cn("flex h-full flex-col bg-panel", !terminalOpen && "hidden")}>
+                                        <header className="flex h-9 shrink-0 items-center justify-between pr-2 pl-4">
+                                            <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">Terminal</span>
+                                            <Button size="icon" aria-label="Hide terminal" onClick={() => terminal.current?.collapse()}>
+                                                <ChevronDown className="size-4" />
+                                            </Button>
+                                        </header>
+                                        <div className="min-h-0 flex-1 pb-2 pl-4">
+                                            <Terminal visible={terminalOpen} />
+                                        </div>
+                                    </section>
+                                </Panel>
+                            </PanelGroup>
+                        </Panel>
+                    </PanelGroup>
+                </div>
 
-        <footer className="flex h-7 shrink-0 items-center justify-between border-t border-border bg-panel px-3 text-xs text-muted">
-          <button className="flex cursor-pointer items-center gap-1.5 hover:text-foreground" onClick={() => toggle(terminal.current)}>
-            <PanelBottom className="size-3.5" />
-            {terminalOpen ? "Hide" : "Show"} terminal
-          </button>
-          {activePath && (
-            <div className="flex gap-5">
-              <span>Ln {cursor.line}, Col {cursor.column}</span>
-              <span>UTF-8</span>
-              <span>{languageFor(activePath).label}</span>
+                <footer className="flex h-7 shrink-0 items-center justify-between border-t border-border bg-panel px-3 text-xs text-muted">
+                    <button className="flex cursor-pointer items-center gap-1.5 hover:text-foreground" onClick={() => toggle(terminal.current)}>
+                        <PanelBottom className="size-3.5" />
+                        {terminalOpen ? "Hide" : "Show"} terminal
+                    </button>
+                    {activePath && (
+                        <div className="flex gap-5">
+                            <span>Ln {cursor.line}, Col {cursor.column}</span>
+                            <span>UTF-8</span>
+                            <span>{languageFor(activePath).label}</span>
+                        </div>
+                    )}
+                </footer>
             </div>
-          )}
-        </footer>
-      </div>
-    </TooltipProvider>
-  );
+        </TooltipProvider>
+    );
 }
