@@ -74,7 +74,7 @@ export class FilesService {
     return parent;
   }
 
-  async list(projectId: string, userId: string) {
+   async list(projectId: string, userId: string) {
     await this.getOwnedProject(projectId, userId);
 
     return prisma.projectFile.findMany({
@@ -84,6 +84,7 @@ export class FilesService {
         id: true,
         name: true,
         path: true,
+        content: true,
         language: true,
         isDirectory: true,
         parentId: true,

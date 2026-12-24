@@ -1,180 +1,3 @@
-// import { create } from "zustand";
-// import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
-// import { dirname, isWithin, join, validateName } from "@/lib/paths";
-// import { Entries, Entry } from "@/types/project";
-// import { PROJECT_TEMPLATES } from "@/lib/project-templates";
-
-// type Workspace = {
-//   entries: Entries;
-//   openTabs: string[];
-//   activePath: string | null;
-//   expanded: string[];
-//   /** Each mutation returns an error message, or null on success. */
-//   createEntry: (path: string, type: Entry["type"], content?: string) => string | null;
-//   movePath: (from: string, to: string) => string | null;
-//   removePath: (path: string) => void;
-//   writeFile: (path: string, content: string) => void;
-//   openFile: (path: string) => void;
-//   closeTab: (path: string) => void;
-//   toggleDir: (path: string) => void;
-//   expand: (path: string) => void;
-//   collapseAll: () => void;
-// };
-
-// const file = (content: string): Entry => ({ type: "file", content });
-
-// const SEED: Entries = {
-//   src: { type: "dir" },
-//   "src/utils": { type: "dir" },
-//   "src/main.py": file(`from utils.greet import greet
-
-// class Server:
-//     """A tiny example class."""
-
-//     def __init__(self, port: int = 8000):
-//         self.port = port
-
-//     def start(self) -> None:
-//         print(greet("developer"))
-//         print(f"Listening on port {self.port}")
-
-// if __name__ == "__main__":
-//     Server().start()
-// `),
-//   "src/utils/greet.py": file(`def greet(name: str) -> str:
-//     # Return a friendly greeting
-//     return f"Hello, {name}!"
-// `),
-//   "index.js": file(`const items = [1, 2, 3];
-// const total = items.reduce((sum, n) => sum + n, 0);
-// console.log(\`Total: \${total}\`);
-// `),
-//   "package.json": file(`{\n  "name": "demo",\n  "version": "1.0.0"\n}\n`),
-//   "README.md": file(`# Demo workspace\n\nRight-click in the explorer to create, rename or delete.\n`),
-// };
-
-// export const has = (entries: Entries, path: string) => Object.hasOwn(entries, path);
-// export const isDir = (entries: Entries, path: string) =>
-//   path === "" || (has(entries, path) && entries[path].type === "dir");
-
-// // Storage can be unavailable or full (private mode, quota), so never let it throw.
-// const safeStorage: StateStorage = {
-//   getItem: (key) => {
-//     try {
-//       return localStorage.getItem(key);
-//     } catch {
-//       return null;
-//     }
-//   },
-//   setItem: (key, value) => {
-//     try {
-//       localStorage.setItem(key, value);
-//     } catch {
-//       console.warn("Could not save the workspace");
-//     }
-//   },
-//   removeItem: (key) => {
-//     try {
-//       localStorage.removeItem(key);
-//     } catch {
-//       /* nothing to do */
-//     }
-//   },
-// };
-
-// export const useWorkspace = create<Workspace>()(
-//   persist(
-//     (set, get) => ({
-//       entries: SEED,
-//       openTabs: ["src/main.py"],
-//       activePath: "src/main.py",
-//       expanded: ["src"],
-
-//       createEntry: (path, type, content = "") => {
-//         const { entries } = get();
-//         const invalid = validateName(path.slice(path.lastIndexOf("/") + 1));
-//         if (invalid) return invalid;
-//         if (!isDir(entries, dirname(path))) return "Parent folder does not exist";
-//         if (has(entries, path)) return "A file or folder with that name already exists";
-//         set({ entries: { ...entries, [path]: type === "dir" ? { type } : { type, content } } });
-//         return null;
-//       },
-
-//       movePath: (from, to) => {
-//         const { entries, openTabs, activePath, expanded } = get();
-//         if (from === to) return null;
-//         const invalid = validateName(to.slice(to.lastIndexOf("/") + 1));
-//         if (invalid) return invalid;
-//         if (!has(entries, from)) return "Source does not exist";
-//         if (has(entries, to)) return "A file or folder with that name already exists";
-//         if (isWithin(to, from)) return "Cannot move a folder into itself";
-//         if (!isDir(entries, dirname(to))) return "Parent folder does not exist";
-
-//         const rename = (p: string) => (isWithin(p, from) ? to + p.slice(from.length) : p);
-//         set({
-//           entries: Object.fromEntries(Object.entries(entries).map(([p, e]) => [rename(p), e])),
-//           openTabs: openTabs.map(rename),
-//           activePath: activePath && rename(activePath),
-//           expanded: expanded.map(rename),
-//         });
-//         return null;
-//       },
-
-//       removePath: (path) => {
-//         const { entries, openTabs, activePath, expanded } = get();
-//         const keep = (p: string) => !isWithin(p, path);
-//         const tabs = openTabs.filter(keep);
-//         set({
-//           entries: Object.fromEntries(Object.entries(entries).filter(([p]) => keep(p))),
-//           openTabs: tabs,
-//           activePath: activePath && keep(activePath) ? activePath : (tabs.at(-1) ?? null),
-//           expanded: expanded.filter(keep),
-//         });
-//       },
-
-//       writeFile: (path, content) => {
-//         const { entries } = get();
-//         if (!has(entries, path) || entries[path].type !== "file") return;
-//         set({ entries: { ...entries, [path]: file(content) } });
-//       },
-
-//       openFile: (path) =>
-//         set((s) => ({
-//           activePath: path,
-//           openTabs: s.openTabs.includes(path) ? s.openTabs : [...s.openTabs, path],
-//         })),
-
-//       closeTab: (path) =>
-//         set((s) => {
-//           const index = s.openTabs.indexOf(path);
-//           const openTabs = s.openTabs.filter((p) => p !== path);
-//           return {
-//             openTabs,
-//             activePath:
-//               s.activePath === path
-//                 ? (openTabs[Math.min(index, openTabs.length - 1)] ?? null)
-//                 : s.activePath,
-//           };
-//         }),
-
-//       toggleDir: (path) =>
-//         set((s) => ({
-//           expanded: s.expanded.includes(path)
-//             ? s.expanded.filter((p) => p !== path)
-//             : [...s.expanded, path],
-//         })),
-
-//       expand: (path) =>
-//         set((s) => (!path || s.expanded.includes(path) ? s : { expanded: [...s.expanded, path] })),
-
-//       collapseAll: () => set({ expanded: [] }),
-//     }),
-//     { name: "code-editor:workspace", storage: createJSONStorage(() => safeStorage) },
-//   ),
-// );
-
-// export { join };
-
 import { create } from "zustand";
 import {
   createJSONStorage,
@@ -184,15 +7,26 @@ import {
 
 import { dirname, isWithin, validateName } from "@/lib/paths";
 import { PROJECT_TEMPLATES } from "@/lib/projectTemplates";
+import { getFiles } from "@/services/files";
+import { useFiles } from "@/store/files";
 import type { Entries, Entry, ProjectType } from "@/types/project";
 
+const SAVE_DELAY = 800;
+const RETRY_DELAY = 3000;
+
+// A path without a status is saved.
+export type SaveStatus = "unsaved" | "saving" | "error";
+
 type Workspace = {
+  projectId: string | null;
   projectType: ProjectType;
   entries: Entries;
   openTabs: string[];
   activePath: string | null;
   expanded: string[];
+  saveStatus: Record<string, SaveStatus>;
 
+  /** Each mutation returns an error message, or null on success. */
   createEntry: (
     path: string,
     type: Entry["type"],
@@ -210,13 +44,14 @@ type Workspace = {
   expand: (path: string) => void;
   collapseAll: () => void;
 
-  loadProject: (type: ProjectType) => void;
+  /** Returns false if there are unsaved changes. */
+  loadProject: (type: ProjectType) => boolean;
+  openProject: (
+    id: string,
+    type: ProjectType,
+    entries: Entries,
+  ) => Promise<boolean>;
 };
-
-const file = (content: string): Entry => ({
-  type: "file",
-  content,
-});
 
 export const has = (entries: Entries, path: string): boolean =>
   Object.hasOwn(entries, path);
@@ -232,21 +67,14 @@ const isProjectType = (value: unknown): value is ProjectType =>
 
 const inferProjectType = (entries: Entries): ProjectType => {
   const paths = Object.keys(entries);
+  const endsWith = (ext: string) => paths.some((p) => p.endsWith(ext));
 
-  if (
-    paths.some(
-      (path) =>
-        path.endsWith(".tsx") ||
-        path.endsWith(".jsx") ||
-        path === "vite.config.ts",
-    )
-  ) {
+  if (endsWith(".tsx") || endsWith(".jsx") || paths.includes("vite.config.ts")) {
     return "react";
   }
-
-  if (paths.some((path) => path.endsWith(".java"))) return "java";
-  if (paths.some((path) => path.endsWith(".cpp"))) return "cpp";
-  if (paths.some((path) => path.endsWith(".py"))) return "py";
+  if (endsWith(".java")) return "java";
+  if (endsWith(".cpp")) return "cpp";
+  if (endsWith(".py")) return "py";
 
   return "js";
 };
@@ -260,7 +88,6 @@ const safeStorage: StateStorage = {
       return null;
     }
   },
-
   setItem: (key, value) => {
     try {
       localStorage.setItem(key, value);
@@ -268,7 +95,6 @@ const safeStorage: StateStorage = {
       console.warn("Could not save the workspace.");
     }
   },
-
   removeItem: (key) => {
     try {
       localStorage.removeItem(key);
@@ -278,63 +104,163 @@ const safeStorage: StateStorage = {
   },
 };
 
-const initialType: ProjectType = "js";
+const expandedDirs = (entries: Entries) =>
+  Object.keys(entries).filter((path) => entries[path].type === "dir");
 
-const initialTemplate = PROJECT_TEMPLATES[initialType];
+const createTemplateState = (type: ProjectType) => {
+  const template = PROJECT_TEMPLATES[type];
+  const entries: Entries = structuredClone(template.entries);
 
-const createInitialState = () => ({
-  projectType: initialType,
-  entries: { ...initialTemplate.entries },
-  openTabs: [initialTemplate.entryFile],
-  activePath: initialTemplate.entryFile,
-  expanded: Object.keys(initialTemplate.entries).filter(
-    (path) => initialTemplate.entries[path].type === "dir",
-  ),
-});
+  return {
+    projectId: null as string | null,
+    projectType: type,
+    entries,
+    openTabs: [template.entryFile] as string[],
+    activePath: template.entryFile as string | null,
+    expanded: expandedDirs(entries),
+    saveStatus: {} as Record<string, SaveStatus>,
+  };
+};
+
+/* ---------------------------------- Autosave ---------------------------------- */
+
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const queue = new Map<string, Promise<void>>();
+
+const setStatus = (path: string, status?: SaveStatus) =>
+  useWorkspace.setState((state) => {
+    const saveStatus = { ...state.saveStatus };
+    if (status) saveStatus[path] = status;
+    else delete saveStatus[path];
+    return { saveStatus };
+  });
+
+const cancel = (path: string) => {
+  clearTimeout(timers.get(path));
+  timers.delete(path);
+};
+
+// Every file has its own debounce timer.
+const schedule = (path: string, delay = SAVE_DELAY) => {
+  cancel(path);
+  timers.set(path, setTimeout(() => void flushFile(path), delay));
+};
+
+async function save(path: string): Promise<void> {
+  const { projectId, entries, saveStatus } = useWorkspace.getState();
+  const entry = entries[path];
+
+  if (!projectId || !saveStatus[path] || entry?.type !== "file") return;
+
+  const { content } = entry;
+  setStatus(path, "saving");
+
+  try {
+    const store = useFiles.getState();
+    let target =
+      store.projectId === projectId
+        ? store.files.find((f) => f.path === path)
+        : undefined;
+    // The store may hold another project's list, or still be loading.
+    target ??= (await getFiles(projectId)).find((f) => f.path === path);
+    if (!target) throw new Error(`No server file for ${path}`);
+
+    await store.editFile(projectId, target.id, { content });
+
+    const latest = useWorkspace.getState();
+    const current = latest.entries[path];
+    // The project changed, or the file was moved or deleted.
+    if (latest.projectId !== projectId || current?.type !== "file") return;
+
+    setStatus(path, current.content === content ? undefined : "unsaved");
+  } catch {
+    const latest = useWorkspace.getState();
+    if (latest.projectId !== projectId || !latest.saveStatus[path]) return;
+
+    setStatus(path, "error");
+    schedule(path, RETRY_DELAY);
+  }
+}
+
+/** Save a file now. Saves for the same file run one after another. */
+export function flushFile(path: string): Promise<void> {
+  cancel(path);
+  const job = (queue.get(path) ?? Promise.resolve()).then(() => save(path));
+  queue.set(path, job);
+  return job;
+}
+
+export const flushAll = () =>
+  Promise.all(Object.keys(useWorkspace.getState().saveStatus).map(flushFile));
+
+/* ----------------------------------- Store ------------------------------------ */
 
 export const useWorkspace = create<Workspace>()(
   persist(
     (set, get) => ({
-      ...createInitialState(),
+      ...createTemplateState("js"),
 
       // Load a fresh project template.
       loadProject: (type) => {
-        const template = PROJECT_TEMPLATES[type];
+        if (!PROJECT_TEMPLATES[type]) return false;
+        if (Object.keys(get().saveStatus).length > 0) return false;
 
-        if (!template) return;
+        set(createTemplateState(type));
+        return true;
+      },
 
-        const entries = structuredClone(template.entries);
+      // Open a saved project with entries fetched from the server.
+      openProject: async (id, type, serverEntries) => {
+        const sameProject = get().projectId === id;
+        const dirty = sameProject ? Object.keys(get().saveStatus) : [];
+
+        await flushAll();
+        // Never discard edits that failed to save.
+        if (Object.keys(get().saveStatus).length > 0) return false;
+
+        const state = get();
+        const entries: Entries = { ...serverEntries };
+
+        // serverEntries may be older than what we just saved.
+        for (const path of dirty) {
+          if (has(entries, path) && has(state.entries, path)) {
+            entries[path] = state.entries[path];
+          }
+        }
+
+        const openTabs = sameProject
+          ? state.openTabs.filter((p) => isFile(entries, p))
+          : [];
 
         set({
+          projectId: id,
           projectType: type,
           entries,
-          openTabs: [template.entryFile],
-          activePath: template.entryFile,
-          expanded: Object.keys(entries).filter(
-            (path) => entries[path].type === "dir",
-          ),
+          openTabs,
+          activePath:
+            sameProject && state.activePath && isFile(entries, state.activePath)
+              ? state.activePath
+              : (openTabs[0] ?? null),
+          expanded: sameProject
+            ? state.expanded.filter((p) => isDir(entries, p))
+            : [],
+          saveStatus: {},
         });
+        return true;
       },
 
       // Create a file or directory.
       createEntry: (path, type, content = "") => {
         const { entries } = get();
 
-        if (!path || path.endsWith("/")) {
-          return "Invalid file or folder name";
-        }
+        if (!path || path.endsWith("/")) return "Invalid file or folder name";
 
-        const name = path.slice(path.lastIndexOf("/") + 1);
-        const invalid = validateName(name);
-
+        const invalid = validateName(path.slice(path.lastIndexOf("/") + 1));
         if (invalid) return invalid;
 
-        const parent = dirname(path);
-
-        if (!isDir(entries, parent)) {
+        if (!isDir(entries, dirname(path))) {
           return "Parent folder does not exist";
         }
-
         if (has(entries, path)) {
           return "A file or folder with that name already exists";
         }
@@ -346,37 +272,24 @@ export const useWorkspace = create<Workspace>()(
               type === "dir" ? { type: "dir" } : { type: "file", content },
           },
         });
-
         return null;
       },
 
-      // Move or rename a file/directory.
+      // Move or rename a file or directory.
       movePath: (from, to) => {
-        const { entries, openTabs, activePath, expanded } = get();
+        const { entries, openTabs, activePath, expanded, saveStatus } = get();
 
         if (from === to) return null;
+        if (!has(entries, from)) return "Source does not exist";
+        if (!to || to.endsWith("/")) return "Invalid destination";
 
-        if (!has(entries, from)) {
-          return "Source does not exist";
-        }
-
-        if (!to || to.endsWith("/")) {
-          return "Invalid destination";
-        }
-
-        const name = to.slice(to.lastIndexOf("/") + 1);
-        const invalid = validateName(name);
-
+        const invalid = validateName(to.slice(to.lastIndexOf("/") + 1));
         if (invalid) return invalid;
 
         if (has(entries, to)) {
           return "A file or folder with that name already exists";
         }
-
-        if (isWithin(to, from)) {
-          return "Cannot move a folder into itself";
-        }
-
+        if (isWithin(to, from)) return "Cannot move a folder into itself";
         if (!isDir(entries, dirname(to))) {
           return "Parent folder does not exist";
         }
@@ -384,64 +297,79 @@ export const useWorkspace = create<Workspace>()(
         const rename = (path: string) =>
           isWithin(path, from) ? to + path.slice(from.length) : path;
 
-        const nextEntries = Object.fromEntries(
-          Object.entries(entries).map(([path, entry]) => [rename(path), entry]),
-        );
-
         set({
-          entries: nextEntries,
+          entries: Object.fromEntries(
+            Object.entries(entries).map(([p, e]) => [rename(p), e]),
+          ),
           openTabs: openTabs.map(rename),
           activePath: activePath ? rename(activePath) : null,
           expanded: expanded.map(rename),
+          saveStatus: Object.fromEntries(
+            Object.entries(saveStatus).map(([p, s]) => [rename(p), s]),
+          ),
         });
+
+        // Move pending saves to the new paths.
+        Object.keys(saveStatus)
+          .filter((p) => isWithin(p, from))
+          .forEach((p) => {
+            cancel(p);
+            schedule(rename(p));
+          });
 
         return null;
       },
 
       // Delete a file or an entire directory tree.
       removePath: (path) => {
-        const { entries, openTabs, activePath, expanded } = get();
+        const { entries, openTabs, activePath, expanded, saveStatus } = get();
 
         if (!has(entries, path)) return;
 
         const keep = (item: string) => !isWithin(item, path);
-
-        const nextEntries = Object.fromEntries(
-          Object.entries(entries).filter(([item]) => keep(item)),
-        );
-
         const nextTabs = openTabs.filter(keep);
 
+        Object.keys(saveStatus)
+          .filter((p) => !keep(p))
+          .forEach(cancel);
+
         set({
-          entries: nextEntries,
+          entries: Object.fromEntries(
+            Object.entries(entries).filter(([p]) => keep(p)),
+          ),
           openTabs: nextTabs,
           activePath:
             activePath && keep(activePath)
               ? activePath
               : (nextTabs.at(-1) ?? null),
           expanded: expanded.filter(keep),
+          saveStatus: Object.fromEntries(
+            Object.entries(saveStatus).filter(([p]) => keep(p)),
+          ),
         });
       },
 
-      // Update file contents.
+      // Update file contents instantly, then autosave.
       writeFile: (path, content) => {
-        const { entries } = get();
+        const { entries, projectId } = get();
+        const entry = entries[path];
 
-        if (!isFile(entries, path)) return;
+        if (entry?.type !== "file" || entry.content === content) return;
 
-        set({
-          entries: {
-            ...entries,
-            [path]: file(content),
-          },
-        });
+        set({ entries: { ...entries, [path]: { type: "file", content } } });
+
+        if (projectId) {
+          setStatus(path, "unsaved");
+          schedule(path);
+        }
       },
 
-      // Open a file in the editor.
+      // Open a file, saving the one being left.
       openFile: (path) => {
-        const { entries } = get();
+        const { entries, activePath } = get();
 
         if (!isFile(entries, path)) return;
+        if (activePath && activePath !== path) void flushFile(activePath);
 
         set((state) => ({
           activePath: path,
@@ -451,30 +379,28 @@ export const useWorkspace = create<Workspace>()(
         }));
       },
 
-      // Close an editor tab.
+      // Close an editor tab, saving it first.
       closeTab: (path) => {
-        set((state) => {
-          const index = state.openTabs.indexOf(path);
+        const { openTabs, activePath } = get();
+        const index = openTabs.indexOf(path);
 
-          if (index === -1) return state;
+        if (index === -1) return;
+        void flushFile(path);
 
-          const openTabs = state.openTabs.filter((item) => item !== path);
+        const nextTabs = openTabs.filter((item) => item !== path);
 
-          return {
-            openTabs,
-            activePath:
-              state.activePath === path
-                ? (openTabs[Math.min(index, openTabs.length - 1)] ?? null)
-                : state.activePath,
-          };
+        set({
+          openTabs: nextTabs,
+          activePath:
+            activePath === path
+              ? (nextTabs[Math.min(index, nextTabs.length - 1)] ?? null)
+              : activePath,
         });
       },
 
       // Expand or collapse a directory.
       toggleDir: (path) => {
-        const { entries } = get();
-
-        if (!isDir(entries, path) || path === "") return;
+        if (path === "" || !isDir(get().entries, path)) return;
 
         set((state) => ({
           expanded: state.expanded.includes(path)
@@ -485,20 +411,15 @@ export const useWorkspace = create<Workspace>()(
 
       // Expand a directory.
       expand: (path) => {
-        const { entries } = get();
-
-        if (!path || !isDir(entries, path)) return;
+        if (!path || !isDir(get().entries, path)) return;
 
         set((state) =>
           state.expanded.includes(path)
             ? state
-            : {
-                expanded: [...state.expanded, path],
-              },
+            : { expanded: [...state.expanded, path] },
         );
       },
 
-      // Collapse every directory.
       collapseAll: () => set({ expanded: [] }),
     }),
 
@@ -508,20 +429,8 @@ export const useWorkspace = create<Workspace>()(
       version: 2,
 
       // Preserve old workspace data during migration.
-      migrate: (persistedState, version) => {
+      migrate: (persistedState) => {
         const state = persistedState as Partial<Workspace>;
-
-        if (version < 2) {
-          const entries = state.entries ?? {};
-          const projectType = isProjectType(state.projectType)
-            ? state.projectType
-            : inferProjectType(entries);
-
-          return {
-            ...state,
-            projectType,
-          } as Workspace;
-        }
 
         return {
           ...state,
@@ -532,11 +441,13 @@ export const useWorkspace = create<Workspace>()(
       },
 
       partialize: (state) => ({
+        projectId: state.projectId,
         projectType: state.projectType,
         entries: state.entries,
         openTabs: state.openTabs,
         activePath: state.activePath,
         expanded: state.expanded,
+        saveStatus: state.saveStatus,
       }),
     },
   ),

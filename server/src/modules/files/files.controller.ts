@@ -76,6 +76,8 @@ export const filesController = {
         res.locals.user.id,
       );
 
+      console.log("Read file: ", file);
+
       res.json({ success: true, data: file });
     } catch (error) {
       if (!handleError(error, res)) next(error);

@@ -1,4 +1,4 @@
-import type { Entries, ProjectTemplate, ProjectType } from "@/types/project";
+import type { Entries, ProjectTemplate, ProjectType } from "@/types";
 
 const file = (content: string): Entries[string] => ({
   type: "file",
@@ -8,6 +8,7 @@ const file = (content: string): Entries[string] => ({
 const dir = (): Entries[string] => ({
   type: "dir",
 });
+
 
 export const PROJECT_TEMPLATES: Record<ProjectType, ProjectTemplate> = {
   js: {
