@@ -1,8 +1,8 @@
 "use client";
 
-import { PROJECT_TEMPLATES } from "@/lib/project-templates";
+import { PROJECT_TEMPLATES } from "@/lib/projectTemplates";
 import { useWorkspace } from "@/store/workspace";
-import type { ProjectType } from "@/types/project";
+import type { ProjectType } from "@/types";
 
 export function ProjectSwitcher() {
     const projectType = useWorkspace((state) => state.projectType);

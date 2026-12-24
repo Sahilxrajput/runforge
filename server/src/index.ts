@@ -1,16 +1,21 @@
 import "dotenv/config";
 import app from "./app.js";
 import { prisma } from "./lib/prisma.js";
+import { env } from "./config/env.js";
+import { storage } from "./services/storage.service.js";
 
-const PORT = Number(process.env.PORT ?? 5000);
+
+await storage.init();
+
 
 async function bootstrap() {
   try {
     await prisma.$connect();
     console.log("PostgreSQL connected");
 
-    const server = app.listen(PORT, () => {
-      console.log(`CodeForge API running at http://localhost:${PORT}`);
+
+    const server = app.listen(env.PORT, () => {
+      console.log(`CodeForge API running at http://localhost:${env.PORT}`);
     });
 
     const shutdown = async () => {

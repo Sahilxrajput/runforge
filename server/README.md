@@ -118,7 +118,7 @@ A **PTY (pseudo terminal)** is a fake keyboard and screen that the operating sys
 ## Folder structure
 
 ```
-codeForge/
+RunForge/
 │
 ├── server/                              # Express + TypeScript API
 │   ├── src/

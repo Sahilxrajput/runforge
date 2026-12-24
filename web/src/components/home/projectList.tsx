@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Input } from "@/components/ui/input";
-import { templates, type Project } from "@/lib/projects";
+import { type Project, templates } from "@/types";
 
 export function ProjectList({ projects }: { projects: Project[] }) {
     const [query, setQuery] = useState("");

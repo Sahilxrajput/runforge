@@ -12,7 +12,11 @@ import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { languageFor } from "@/lib/languages";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/store/workspace";
-import { ProjectSwitcher } from "./project-switcher";
+import { ProjectSwitcher } from "./projectSwitcher";
+import { useParams } from "next/navigation";
+import { useFiles } from "@/store/files";
+import { useProjects } from "@/store/projects";
+
 
 const toggle = (panel: ImperativePanelHandle | null) => {
     if (!panel) return;
@@ -39,6 +43,14 @@ export default function Workbench() {
     const [cursor, setCursor] = useState({ line: 1, column: 1 });
     const activePath = useWorkspace((s) => s.activePath);
     const onCursor = useCallback((line: number, column: number) => setCursor({ line, column }), []);
+    const params = useParams<{ projectId: string }>();
+    const projectId = params.projectId;
+
+    const project = useProjects((state) =>
+        state.projects.find((p) => p.id === projectId)
+    );
+    const fetchFiles = useFiles((s) => s.fetchFiles);
+    const clearFiles = useFiles((s) => s.clearFiles);
 
     useEffect(() => {
         // Capture phase, so the shortcuts work while the editor or terminal has focus.
@@ -54,6 +66,13 @@ export default function Workbench() {
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, []);
+
+    useEffect(() => {
+        if (!projectId) return;
+
+        clearFiles();
+        fetchFiles(projectId);
+    }, [projectId, fetchFiles, clearFiles]);
 
     const activity = [
         { label: "Explorer (Ctrl+B)", icon: Files, on: sidebarOpen, run: () => toggle(sidebar.current) },
@@ -90,8 +109,7 @@ export default function Workbench() {
                             onCollapse={() => setSidebarOpen(false)}
                             onExpand={() => setSidebarOpen(true)}
                         >
-                            <Explorer />
-                        </Panel>
+                            <Explorer projectName={project?.name ?? "Untitled Project"} />                        </Panel>
                         <Handle />
                         <Panel id="main" order={2} minSize={30}>
                             <PanelGroup direction="vertical" autoSaveId="code-editor:rows">

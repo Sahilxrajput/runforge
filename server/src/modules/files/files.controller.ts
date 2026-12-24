@@ -22,6 +22,8 @@ function handleError(error: unknown, res: Response) {
     return false;
   }
 
+  console.error(`Error: ${message}, Status: ${status}`);
+
   res.status(status).json({
     success: false,
     message,
@@ -34,7 +36,7 @@ export const filesController = {
   async list(req: Request, res: Response, next: NextFunction) {
     try {
       const files = await filesService.list(
-        req.params.projectId,
+        req.params.projectId as string,
         res.locals.user.id,
       );
 
@@ -47,12 +49,20 @@ export const filesController = {
   async create(req: Request, res: Response, next: NextFunction) {
     try {
       const file = await filesService.create(
-        req.params.projectId,
+        req.params.projectId as string,
         res.locals.user.id,
         req.body,
       );
 
-      res.status(201).json({ success: true, data: file });
+      console.log("Created file: ", file.name);
+
+      res
+        .status(201)
+        .json({
+          success: true,
+          message: "File created successfully",
+          data: file,
+        });
     } catch (error) {
       if (!handleError(error, res)) next(error);
     }
@@ -61,8 +71,8 @@ export const filesController = {
   async read(req: Request, res: Response, next: NextFunction) {
     try {
       const file = await filesService.read(
-        req.params.projectId,
-        req.params.fileId,
+        req.params.projectId as string,
+        req.params.fileId as string,
         res.locals.user.id,
       );
 
@@ -75,8 +85,8 @@ export const filesController = {
   async update(req: Request, res: Response, next: NextFunction) {
     try {
       const file = await filesService.update(
-        req.params.projectId,
-        req.params.fileId,
+        req.params.projectId as string,
+        req.params.fileId as string,
         res.locals.user.id,
         req.body,
       );
@@ -90,8 +100,8 @@ export const filesController = {
   async delete(req: Request, res: Response, next: NextFunction) {
     try {
       const result = await filesService.delete(
-        req.params.projectId,
-        req.params.fileId,
+        req.params.projectId as string,
+        req.params.fileId as string,
         res.locals.user.id,
       );
 

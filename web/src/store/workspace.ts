@@ -183,9 +183,8 @@ import {
 } from "zustand/middleware";
 
 import { dirname, isWithin, validateName } from "@/lib/paths";
-import { PROJECT_TEMPLATES } from "@/lib/project-templates";
+import { PROJECT_TEMPLATES } from "@/lib/projectTemplates";
 import type { Entries, Entry, ProjectType } from "@/types/project";
-
 
 type Workspace = {
   projectType: ProjectType;

@@ -10,7 +10,7 @@ router.use(authenticate);
 const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().max(2000).optional(),
-  template: z.enum(["node", "react", "python", "java"]).default("node"),
+  template: z.enum(["node", "react", "python", "java", "javascript", "cpp"]).default("node"),
   visibility: z.enum(["PRIVATE", "PUBLIC"]).default("PRIVATE"),
 });
 
@@ -45,11 +45,14 @@ router.post("/", async (req, res, next) => {
       },
     });
 
+    console.log("res: ", project)
+
     res.status(201).json({
       success: true,
       data: project,
     });
   } catch (error) {
+    console.log("err: ", error)
     next(error);
   }
 });

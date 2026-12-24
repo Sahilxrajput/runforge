@@ -1,16 +1,12 @@
 import { prisma } from "../../lib/prisma.js";
+import { workspaceSync } from "../../services/workspace-sync.service.js";
 import type { CreateFileInput, UpdateFileInput } from "./files.schema.js";
 
 export class FilesService {
   private async getOwnedProject(projectId: string, userId: string) {
     const project = await prisma.project.findFirst({
-      where: {
-        id: projectId,
-        ownerId: userId,
-      },
-      select: {
-        id: true,
-      },
+      where: { id: projectId, ownerId: userId },
+      select: { id: true },
     });
 
     if (!project) {
@@ -22,13 +18,8 @@ export class FilesService {
 
   private async getFile(projectId: string, fileId: string) {
     const file = await prisma.projectFile.findFirst({
-      where: {
-        id: fileId,
-        projectId,
-      },
-      include: {
-        children: true,
-      },
+      where: { id: fileId, projectId },
+      include: { children: true },
     });
 
     if (!file) {
@@ -64,13 +55,19 @@ export class FilesService {
 
     const parent = await prisma.projectFile.findFirst({
       where: {
+        ...(parentId ? { id: parentId } : {}),
         projectId,
         path: parentPath,
         isDirectory: true,
       },
+      select: {
+        id: true,
+        path: true,
+        isDirectory: true,
+      },
     });
 
-    if (!parent || (parentId && parent.id !== parentId)) {
+    if (!parent) {
       throw new Error("INVALID_PARENT");
     }
 
@@ -99,9 +96,7 @@ export class FilesService {
   async create(projectId: string, userId: string, input: CreateFileInput) {
     await this.getOwnedProject(projectId, userId);
 
-    const expectedName = this.getFileName(input.path);
-
-    if (input.name !== expectedName) {
+    if (input.name !== this.getFileName(input.path)) {
       throw new Error("NAME_PATH_MISMATCH");
     }
 
@@ -111,7 +106,7 @@ export class FilesService {
       input.parentId,
     );
 
-    return prisma.projectFile.create({
+    const file = await prisma.projectFile.create({
       data: {
         name: input.name,
         path: input.path,
@@ -122,6 +117,12 @@ export class FilesService {
         projectId,
       },
     });
+
+    console.log("Created file:", file);
+
+    await workspaceSync.write(projectId, file);
+
+    return file;
   }
 
   async read(projectId: string, fileId: string, userId: string) {
@@ -151,22 +152,16 @@ export class FilesService {
     }
 
     if (input.path && input.path !== existing.path) {
-      const expectedName = this.getFileName(input.path);
-
-      if (input.name && input.name !== expectedName) {
+      if (input.name && input.name !== this.getFileName(input.path)) {
         throw new Error("NAME_PATH_MISMATCH");
       }
 
-      const parent = await this.validateParent(projectId, input.path);
-
-      // A directory cannot be moved into itself or one of its descendants.
-      if (
-        existing.isDirectory &&
-        (input.path === existing.path ||
-          input.path.startsWith(`${existing.path}/`))
-      ) {
+      // A directory cannot be moved into one of its descendants.
+      if (existing.isDirectory && input.path.startsWith(`${existing.path}/`)) {
         throw new Error("INVALID_DIRECTORY_MOVE");
       }
+
+      const parent = await this.validateParent(projectId, input.path);
 
       return this.rename(projectId, existing, input.path, parent?.id ?? null);
     }
@@ -178,13 +173,17 @@ export class FilesService {
       return this.rename(projectId, existing, newPath, existing.parentId);
     }
 
-    return prisma.projectFile.update({
-      where: { id: existing.id },
+    const file = await prisma.projectFile.update({
+      where: { id: existing.id, projectId },
       data: {
-        content: input.content,
-        language: input.language,
+        ...(input.content !== undefined ? { content: input.content } : {}),
+        ...(input.language !== undefined ? { language: input.language } : {}),
       },
     });
+
+    await workspaceSync.write(projectId, file);
+
+    return file;
   }
 
   private async rename(
@@ -202,10 +201,7 @@ export class FilesService {
 
     const descendants = existing.isDirectory
       ? await prisma.projectFile.findMany({
-          where: {
-            projectId,
-            path: { startsWith: `${existing.path}/` },
-          },
+          where: { projectId, path: { startsWith: `${existing.path}/` } },
           select: { id: true, path: true },
         })
       : [];
@@ -238,7 +234,7 @@ export class FilesService {
       throw new Error("PATH_ALREADY_EXISTS");
     }
 
-    return prisma.$transaction(async (tx) => {
+    const renamed = await prisma.$transaction(async (tx) => {
       // Temporary unique paths avoid collisions while moving descendants.
       const temporaryPrefix = `__rename_${existing.id}_`;
 
@@ -265,6 +261,10 @@ export class FilesService {
         where: { id: existing.id },
       });
     });
+
+    await workspaceSync.move(projectId, existing.path, renamed.path);
+
+    return renamed;
   }
 
   async delete(projectId: string, fileId: string, userId: string) {
@@ -275,6 +275,8 @@ export class FilesService {
     await prisma.projectFile.delete({
       where: { id: file.id },
     });
+
+    await workspaceSync.remove(projectId, file.path);
 
     return { id: file.id };
   }

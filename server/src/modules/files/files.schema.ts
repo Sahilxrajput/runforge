@@ -3,8 +3,8 @@ import { z } from "zod";
 const safePath = z
   .string()
   .trim()
-  .min(1)
-  .max(1000)
+  .min(1, "Path cannot be empty")
+  .max(1000, "Path is too long")
   .refine(
     (path) =>
       !path.startsWith("/") &&
@@ -16,17 +16,48 @@ const safePath = z
     "Invalid file path",
   );
 
-export const createFileSchema = z.object({
-  name: z.string().trim().min(1).max(255),
-  path: safePath,
-  content: z.string().max(2_000_000).optional(),
-  language: z.string().max(50).optional(),
-  isDirectory: z.boolean().default(false),
-  parentId: z.string().optional(),
-});
+const safeName = safePath.refine(
+  (name) => name.length <= 255 && !name.includes("/"),
+  "Invalid file name",
+);
+
+export const createFileSchema = z
+  .object({
+    name: safeName,
+    path: safePath,
+    content: z.string().max(2_000_000).optional(),
+    language: z.string().max(50).optional(),
+    isDirectory: z.boolean().default(false),
+    parentId: z.string().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.isDirectory && !data.language?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["language"],
+        message: "Language is required for files",
+      });
+    }
+
+    if (data.isDirectory && data.content !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["content"],
+        message: "Directories cannot have content",
+      });
+    }
+
+    if (data.isDirectory && data.language !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["language"],
+        message: "Directories cannot have a language",
+      });
+    }
+  });
 
 export const updateFileSchema = z.object({
-  name: z.string().trim().min(1).max(255).optional(),
+  name: safeName.optional(),
   path: safePath.optional(),
   content: z.string().max(2_000_000).optional(),
   language: z.string().max(50).nullable().optional(),
