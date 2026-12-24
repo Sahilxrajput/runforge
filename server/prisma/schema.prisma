@@ -23,6 +23,7 @@ model User {
     accounts   Account[]
     projects   Project[]
     workspaces Workspace[]
+    executions Execution[]
 
     @@map("users")
 }
@@ -160,8 +161,49 @@ model Workspace {
     createdAt    DateTime  @default(now())
     updatedAt    DateTime  @updatedAt
 
+    executions Execution[]
+
     @@index([projectId])
     @@index([userId])
     @@index([status])
     @@map("workspaces")
+}
+
+enum ExecutionStatus {
+    QUEUED
+    RUNNING
+    COMPLETED
+    FAILED
+    TIMED_OUT
+    CANCELLED
+}
+
+model Execution {
+    id String @id @default(cuid())
+
+    workspaceId String
+    workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+    userId String
+    user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    command String @db.Text
+    cwd     String @default("/workspace")
+
+    status ExecutionStatus @default(QUEUED)
+
+    stdout   String @default("") @db.Text
+    stderr   String @default("") @db.Text
+    exitCode Int?
+
+    startedAt  DateTime?
+    finishedAt DateTime?
+    durationMs Int?
+
+    createdAt DateTime @default(now())
+
+    @@index([workspaceId, createdAt])
+    @@index([userId, createdAt])
+    @@index([status])
+    @@map("executions")
 }
