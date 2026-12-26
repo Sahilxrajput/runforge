@@ -10,7 +10,9 @@ router.use(authenticate);
 const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().max(2000).optional(),
-  template: z.enum(["node", "react", "python", "java", "javascript", "cpp"]).default("node"),
+  template: z
+    .enum(["node", "react", "python", "java", "javascript", "cpp"])
+    .default("node"),
   visibility: z.enum(["PRIVATE", "PUBLIC"]).default("PRIVATE"),
 });
 
@@ -32,27 +34,32 @@ function createSlug(name: string) {
 router.post("/", async (req, res, next) => {
   try {
     const data = createProjectSchema.parse(req.body);
-    const ownerId = res.locals.user.id;
+    const ownerId = res.locals.user.id as string;
 
     const baseSlug = createSlug(data.name);
     const slug = `${baseSlug}-${crypto.randomUUID().slice(0, 8)}`;
 
     const project = await prisma.project.create({
       data: {
-        ...data,
+        name: data.name,
+        template: data.template,
+        visibility: data.visibility,
+        ...(data.description !== undefined
+          ? { description: data.description }
+          : {}),
         slug,
         ownerId,
       },
     });
 
-    console.log("res: ", project)
+    console.log("res: ", project);
 
     res.status(201).json({
       success: true,
       data: project,
     });
   } catch (error) {
-    console.log("err: ", error)
+    console.log("err: ", error);
     next(error);
   }
 });
@@ -116,7 +123,15 @@ router.patch("/:projectId", async (req, res, next) => {
         id: req.params.projectId,
         ownerId: res.locals.user.id,
       },
-      data,
+      data: {
+        ...(data.name !== undefined ? { name: data.name } : {}),
+        ...(data.description !== undefined
+          ? { description: data.description }
+          : {}),
+        ...(data.visibility !== undefined
+          ? { visibility: data.visibility }
+          : {}),
+      },
     });
 
     if (result.count === 0) {

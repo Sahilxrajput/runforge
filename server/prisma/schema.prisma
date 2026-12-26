@@ -163,7 +163,7 @@ model Workspace {
 
     executions Execution[]
 
-    @@index([projectId])
+    @@unique([projectId]) //current design is one persistent workspace per project
     @@index([userId])
     @@index([status])
     @@map("workspaces")

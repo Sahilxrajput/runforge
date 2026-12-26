@@ -1,12 +1,7 @@
-
-import {
-  File,
-  FileText,
-  Folder,
-  FolderOpen,
-} from "lucide-react";
+import { File, FileText, Folder, FolderOpen } from "lucide-react";
 
 import type { IconType } from "react-icons";
+import { createElement } from "react";
 
 import {
   SiPython,
@@ -27,7 +22,6 @@ import {
   SiDart,
   SiVuedotjs,
   SiSvelte,
-  SiAngular,
   SiMarkdown,
   SiYaml,
   SiDocker,
@@ -38,20 +32,15 @@ import {
   SiRedis,
   SiSass,
   SiTailwindcss,
-  SiBash,
-  SiPowershell,
+  SiGnubash ,
   SiPrisma,
   SiVite,
   SiNodedotjs,
   SiNextdotjs,
 } from "react-icons/si";
 
-import {
-  FaJava,
-  FaFilePdf,
-  FaFileImage,
-  FaFileCode,
-} from "react-icons/fa6";
+import { TbBrandPowershell } from "react-icons/tb";
+import { FaJava, FaFilePdf, FaFileImage, FaFileCode } from "react-icons/fa6";
 
 const ICONS: Record<string, [IconType, string]> = {
   // Programming languages
@@ -75,9 +64,9 @@ const ICONS: Record<string, [IconType, string]> = {
   kts: [SiKotlin, "#7F52FF"],
   swift: [SiSwift, "#F05138"],
   dart: [SiDart, "#0175C2"],
-  sh: [SiBash, "#4EAA25"],
-  bash: [SiBash, "#4EAA25"],
-  ps1: [SiPowershell, "#5391FE"],
+  sh: [SiGnubash , "#4EAA25"],
+  bash: [SiGnubash , "#4EAA25"],
+  ps1: [TbBrandPowershell , "#5391FE"],
 
   // Frontend
   jsx: [SiReact, "#61DAFB"],
@@ -163,14 +152,16 @@ export function FileIcon({
 
   if (dir) {
     const Icon = open ? FolderOpen : Folder;
-    return <Icon className={`${shared} text-[#8fa8c9]`} />;
+    return createElement(Icon, { className: `${shared} text-[#8fa8c9]` });
   }
 
   const [Icon, color] = getFileIcon(name);
 
-  if (["md", "mdx", "txt"].includes(name.split(".").pop()?.toLowerCase() ?? "")) {
-    return <FileText className={`${shared} text-muted`} />;
+  if (
+    ["md", "mdx", "txt"].includes(name.split(".").pop()?.toLowerCase() ?? "")
+  ) {
+    return createElement(FileText, { className: `${shared} text-muted` });
   }
 
-  return <Icon className={`${shared} p-px`} color={color} />;
+  return createElement(Icon, { className: `${shared} p-px`, color });
 }

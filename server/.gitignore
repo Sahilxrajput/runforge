@@ -14,3 +14,11 @@ src/generated/prisma/
 
 dist/
 CHEATSHEET.md
+
+# Go binaries
+agent/runforge-agent
+agent/runforge-agent.exe
+
+# Go build artifacts
+agent/*.exe
+agent/*.test

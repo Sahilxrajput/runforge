@@ -23,11 +23,11 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { basename, dirname } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 
-import { useWorkspace, type Entry } from "@/store/workspace";
+import { useWorkspace } from "@/store/workspace";
 import { useFiles } from "@/store/files";
-import { useParams } from "next/navigation";
 import { getLanguageFromFileName } from "@/lib/file-language";
 import { FileIcon } from "./FileIcon";
+import { Entry } from "@/types";
 
 type Editing =
     | { mode: "create"; parent: string; type: Entry["type"] }
@@ -54,7 +54,6 @@ function NameInput({
     const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const done = useRef(false);
-    const { projectId } = useParams<{ projectId: string }>();
 
     const commit = async (fromBlur: boolean) => {
         if (done.current || submitting) return;
@@ -281,57 +280,33 @@ export default function Explorer({ projectName }: { projectName: string }) {
 
         if (!source) return "File not found.";
 
+        if (!projectId) return "Project information is missing.";
+
         if (from === to || to.startsWith(`${from}/`)) {
             return "Invalid destination.";
         }
 
         if (files.some(
-            (file) =>
-                file.path === to &&
-                file.path !== from
+            (file) => file.path === to && file.path !== from
         )) {
             return "A file or folder with this name already exists.";
         }
-
-        const affected = files
-            .filter(
-                (file) =>
-                    file.path === from ||
-                    file.path.startsWith(`${from}/`)
-            )
-            .sort(
-                (a, b) =>
-                    a.path.split("/").length -
-                    b.path.split("/").length
-            );
-
-        const changes = affected.map((file) => ({
-            file,
-            newPath: to + file.path.slice(from.length),
-        }));
 
         const localError = movePath(from, to);
 
         if (localError) return localError;
 
         try {
-            const projectId = source.projectId;
-
-            for (const { file, newPath } of changes) {
-                const newName = basename(newPath);
-
-                await editFile(projectId, file.id, {
-                    name: newName,
-                    path: newPath,
-                });
-            }
+            await editFile(projectId, source.id, {
+                name: basename(to),
+                path: to,
+            });
 
             setSelected(to);
             return null;
         } catch (error) {
             console.error("Failed to move file:", error);
 
-            // Restore local paths if the API operation fails.
             movePath(to, from);
 
             return "Failed to rename or move. Please try again.";
@@ -344,7 +319,10 @@ export default function Explorer({ projectName }: { projectName: string }) {
 
         if (!target) return;
 
-        const projectId = target.projectId;
+        if (!projectId) {
+            console.error("Project information is missing.");
+            return;
+        }
 
         const affected = files
             .filter(

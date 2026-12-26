@@ -69,7 +69,11 @@ const inferProjectType = (entries: Entries): ProjectType => {
   const paths = Object.keys(entries);
   const endsWith = (ext: string) => paths.some((p) => p.endsWith(ext));
 
-  if (endsWith(".tsx") || endsWith(".jsx") || paths.includes("vite.config.ts")) {
+  if (
+    endsWith(".tsx") ||
+    endsWith(".jsx") ||
+    paths.includes("vite.config.ts")
+  ) {
     return "react";
   }
   if (endsWith(".java")) return "java";
@@ -143,7 +147,10 @@ const cancel = (path: string) => {
 // Every file has its own debounce timer.
 const schedule = (path: string, delay = SAVE_DELAY) => {
   cancel(path);
-  timers.set(path, setTimeout(() => void flushFile(path), delay));
+  timers.set(
+    path,
+    setTimeout(() => void flushFile(path), delay),
+  );
 };
 
 async function save(path: string): Promise<void> {

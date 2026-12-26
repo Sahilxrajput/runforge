@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { env } from '../config/env';
-import { AppError } from './errors';
+import { env } from '../config/env.js';
+import { AppError } from './errors.js';
 
 export const workspacePath = (projectId: string) => path.join(env.WORKSPACE_ROOT, projectId);
 

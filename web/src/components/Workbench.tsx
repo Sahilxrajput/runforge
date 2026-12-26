@@ -109,10 +109,8 @@ export default function Workbench() {
             const { files, error } = useFiles.getState();
             if (error) throw new Error(error);
 
-            // Don't wait for the project list; fall back to "js".
-            const projectType =
-                useProjects.getState().projects.find((p) => p.id === projectId)?.type ?? "js";
-            const ok = await openProject(projectId, projectType, toEntries(files));
+            // Project metadata is not required to open the workspace; default to JavaScript.
+            const ok = await openProject(projectId, "js", toEntries(files));
             if (cancelled) return;
             if (ok) setLoadedId(projectId);
             else setLoadError(true);

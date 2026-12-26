@@ -1,5 +1,5 @@
 import * as Minio from "minio";
-import { env } from "../config/env";
+import { env } from "../config/env.js";
 
 const client = new Minio.Client({
   endPoint: env.MINIO_ENDPOINT,
