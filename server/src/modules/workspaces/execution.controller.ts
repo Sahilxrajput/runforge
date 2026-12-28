@@ -28,7 +28,8 @@ class ExecutionController {
     const badRequest =
       message.includes("Invalid") ||
       message.includes("Only Node.js") ||
-      message.includes("not supported");
+      message.includes("not supported") ||
+      message.includes("too large");
 
     return res.status(notFound ? 404 : badRequest ? 400 : 500).json({
       success: false,
@@ -130,6 +131,51 @@ class ExecutionController {
       return res.status(200).json({
         success: true,
         data: execution,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  sendInput = async (
+    req: Request<{
+      workspaceId: string;
+      executionId: string;
+    }>,
+    res: Response,
+  ) => {
+    try {
+      const userId = await this.getUserId(req);
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: "Unauthorized",
+        });
+      }
+
+      const { data } = req.body as {
+        data?: string;
+      };
+
+      if (typeof data !== "string" || data.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "A valid input string is required.",
+        });
+      }
+
+      const result = await this.executionService.sendInput(
+        req.params.workspaceId,
+        req.params.executionId,
+        userId,
+        data,
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: "Input sent.",
+        data: result,
       });
     } catch (error) {
       return this.handleError(res, error);

@@ -25,6 +25,11 @@ export function createWorkspaceRoutes(
   );
 
   router.post(
+    "/:workspaceId/executions/:executionId/input",
+    executionController.sendInput,
+  );
+
+  router.post(
     "/:workspaceId/executions/:executionId/cancel",
     executionController.cancelExecution,
   );
@@ -37,6 +42,6 @@ export function createWorkspaceRoutes(
   // Workspace resource
   router.get("/:workspaceId", controller.getWorkspace);
   router.delete("/:workspaceId", controller.deleteWorkspace);
-
+  router.post("/:workspaceId/rebuild", controller.replaceWorkspace);
   return router;
 }

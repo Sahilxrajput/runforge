@@ -180,22 +180,6 @@ export class ExecutionService {
   async startExecution(input: StartExecutionInput) {
     const { workspaceId, userId, entryPath } = input;
 
-    const normalizedPath = posix.normalize(entryPath);
-
-    if (
-      !entryPath ||
-      entryPath.length > 240 ||
-      entryPath.includes("\\") ||
-      posix.isAbsolute(entryPath) ||
-      normalizedPath !== entryPath ||
-      normalizedPath === "." ||
-      normalizedPath === ".." ||
-      normalizedPath.startsWith("../") ||
-      !/\.(js|mjs|cjs)$/.test(normalizedPath)
-    ) {
-      throw new Error("Invalid JavaScript entry file path.");
-    }
-
     const workspace = await this.prisma.workspace.findFirst({
       where: {
         id: workspaceId,
@@ -213,8 +197,39 @@ export class ExecutionService {
       throw new Error("Workspace not found or not running.");
     }
 
-    if (workspace.runtime !== "node") {
-      throw new Error("Only Node.js execution is currently supported.");
+    const normalizedPath = posix.normalize(entryPath);
+
+    if (
+      !entryPath ||
+      entryPath.length > 240 ||
+      entryPath.includes("\\") ||
+      posix.isAbsolute(entryPath) ||
+      normalizedPath !== entryPath ||
+      normalizedPath === "." ||
+      normalizedPath === ".." ||
+      normalizedPath.startsWith("../")
+    ) {
+      throw new Error("Invalid entry file path.");
+    }
+
+    // Validate the entry file against the workspace runtime.
+    const supportedExtensions: Record<string, RegExp> = {
+      node: /\.(js|mjs|cjs)$/,
+      python: /\.py$/,
+      java: /\.java$/,
+      cpp: /\.(cpp|cc|cxx|c)$/,
+    };
+
+    const extensionValidator = supportedExtensions[workspace.runtime];
+
+    if (!extensionValidator) {
+      throw new Error(
+        `Execution is not supported for runtime: ${workspace.runtime}`,
+      );
+    }
+
+    if (!extensionValidator.test(normalizedPath)) {
+      throw new Error(`Invalid ${workspace.runtime} entry file path.`);
     }
 
     const file = await this.prisma.projectFile.findFirst({
@@ -230,11 +245,16 @@ export class ExecutionService {
       throw new Error("Entry file not found in the project.");
     }
 
+    const command =
+      workspace.runtime === "python"
+        ? `python3 ${normalizedPath}`
+        : `node ${normalizedPath}`;
+
     const execution = await this.prisma.execution.create({
       data: {
         workspaceId,
         userId,
-        command: `node ${normalizedPath}`,
+        command,
         cwd: "/workspace",
         status: "QUEUED",
       },
@@ -258,9 +278,11 @@ export class ExecutionService {
         ExecutionStartResult & { error?: string }
       >(workspaceId, "execution.start", {
         executionId: execution.id,
-        runtime: "node",
+        runtime: workspace.runtime,
         entryPath: normalizedPath,
       });
+
+      console.log(`[ExecutionService] Agent response for execution.start:`, result);
 
       if (result?.error) {
         throw new Error(result.error);
@@ -282,6 +304,51 @@ export class ExecutionService {
 
       throw error;
     }
+  }
+
+  async sendInput(
+    workspaceId: string,
+    executionId: string,
+    userId: string,
+    data: string,
+  ) {
+    if (typeof data !== "string" || data.length === 0) {
+      throw new Error("Invalid execution input.");
+    }
+
+    if (Buffer.byteLength(data, "utf8") > 64 * 1024) {
+      throw new Error("Execution input is too large.");
+    }
+
+    const execution = await this.prisma.execution.findFirst({
+      where: {
+        id: executionId,
+        workspaceId,
+        userId,
+        status: "RUNNING",
+        workspace: {
+          userId,
+        },
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!execution) {
+      throw new Error("Running execution not found.");
+    }
+
+    const sent = this.agentGateway.sendToAgent(workspaceId, "execution.input", {
+      executionId,
+      data,
+    });
+
+    if (!sent) {
+      throw new Error("Workspace Agent is disconnected.");
+    }
+
+    return { success: true };
   }
 
   async cancelExecution(

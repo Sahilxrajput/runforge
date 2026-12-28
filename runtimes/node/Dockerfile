@@ -1,4 +1,3 @@
-
 FROM runforge-base:latest
 
 # Install Node.js and npm.

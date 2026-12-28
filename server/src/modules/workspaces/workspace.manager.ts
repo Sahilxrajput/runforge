@@ -416,6 +416,91 @@ class WorkspaceManager {
       containerId: container.Id,
     };
   }
+
+  async replaceWorkspace(workspaceId: string, userId: string) {
+    return this.withWorkspaceLock(workspaceId, async () => {
+      console.log(`[WorkspaceManager] Replace init: workspace=${workspaceId}`);
+
+      const workspace = await this.findWorkspace(workspaceId, userId);
+      const runtime = this.getRuntime(workspace.runtime);
+
+      const byId = await this.prisma.workspace.findUnique({
+        where: {
+          id: workspaceId,
+        },
+        select: {
+          id: true,
+          userId: true,
+          runtime: true,
+          projectId: true,
+        },
+      });
+
+      console.log("[WorkspaceManager] Database lookup:", byId);
+      console.log("[WorkspaceManager] Requested user:", userId);
+
+      await this.prisma.workspace.update({
+        where: { id: workspaceId },
+        data: { status: "STARTING" },
+      });
+
+      try {
+        console.log(
+          `[WorkspaceManager] Replacing container: workspace=${workspaceId}`,
+        );
+
+        const container = await this.docker.replaceWorkspaceContainer({
+          workspaceId,
+          projectId: workspace.projectId,
+          userId,
+          runtime,
+        });
+
+        await this.prisma.workspace.update({
+          where: { id: workspaceId },
+          data: { containerId: container.containerId },
+        });
+
+        await this.docker.startContainer(container.containerId);
+        console.log(
+          `[WorkspaceManager] Container started: workspace=${workspaceId}, container=${container.containerId}`,
+        );
+
+        await this.agentGateway.waitForAgentReady(workspaceId, 30_000);
+        console.log(`[WorkspaceManager] Agent ready: workspace=${workspaceId}`);
+
+        await this.syncProjectFiles(workspaceId, workspace.projectId);
+        console.log(
+          `[WorkspaceManager] Project files synced: workspace=${workspaceId}`,
+        );
+
+        const replaced = await this.prisma.workspace.update({
+          where: { id: workspaceId },
+          data: {
+            status: "RUNNING",
+            lastActiveAt: new Date(),
+          },
+        });
+
+        console.log(
+          `[WorkspaceManager] Replace complete: workspace=${workspaceId}`,
+        );
+        return replaced;
+      } catch (error) {
+        console.error(
+          `[WorkspaceManager] Replace failed: workspace=${workspaceId}`,
+          error,
+        );
+
+        await this.prisma.workspace.update({
+          where: { id: workspaceId },
+          data: { status: "ERROR" },
+        });
+
+        throw error;
+      }
+    });
+  }
 }
 
 export default WorkspaceManager;

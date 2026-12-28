@@ -164,6 +164,36 @@ export function useExecution(workspaceId: string | null) {
     [workspaceId],
   );
 
+  const sendInput = useCallback(
+    async (value: string) => {
+      const executionId = executionIdRef.current;
+
+      if (!workspaceId || !executionId) {
+        throw new Error("No active execution.");
+      }
+
+      if (execution?.id !== executionId || execution.status !== "RUNNING") {
+        throw new Error("Execution is not running.");
+      }
+
+      if (!value.trim()) {
+        return;
+      }
+
+      const { data: result } = await api.post(
+        `/workspaces/${workspaceId}/executions/${executionId}/input`,
+        {
+          data: `${value}\n`,
+        },
+      );
+
+      if (!result.success) {
+        throw new Error(result.message ?? "Failed to send input.");
+      }
+    },
+    [workspaceId, execution],
+  );
+
   useEffect(() => {
     console.log("[Execution] Socket effect:", {
       socketExists: !!socket,
@@ -267,5 +297,6 @@ export function useExecution(workspaceId: string | null) {
     startExecution,
     cancelExecution,
     restoreExecution,
+    sendInput,
   };
 }

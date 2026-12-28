@@ -38,6 +38,7 @@ const (
 	TypeTerminalExit    = "terminal.exit"
 	TypeTerminalError   = "terminal.error"
 
+	TypeExecutionInput = "execution.input"
 	TypeExecutionStart     = "execution.start"
 	TypeExecutionStarted   = "execution.started"
 	TypeExecutionOutput    = "execution.output"
@@ -142,6 +143,11 @@ type TerminalExitPayload struct {
 type TerminalErrorPayload struct {
 	TerminalID string `json:"terminalId,omitempty"`
 	Error      string `json:"error"`
+}
+
+type ExecutionInputRequest struct {
+    ExecutionID string `json:"executionId"`
+    Data        string `json:"data"`
 }
 
 type ExecutionStartRequest struct {

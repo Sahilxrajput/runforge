@@ -29,4 +29,8 @@ func (m *Manager) Cancel(id string) error {
 	return errors.New("execution manager requires Linux")
 }
 
+func (m *Manager) Input(id, data string) error {
+	return errors.New("execution input is only supported on Linux")
+}
+
 func (m *Manager) StopAll() {}

@@ -225,6 +225,46 @@ class WorkspaceController {
       return this.handleError(res, error);
     }
   };
+
+  replaceWorkspace = async (req: WorkspaceRequest, res: Response) => {
+    try {
+      const userId = await this.getUserId(req);
+
+      if (!userId) {
+        return res.status(401).json({
+          success: false,
+          message: "Unauthorized",
+        });
+      }
+
+      const workspaceId = req.params.workspaceId;
+
+      if (!workspaceId || typeof workspaceId !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: "A valid workspaceId is required.",
+        });
+      }
+
+      console.log("[WorkspaceController] Replacing workspace:", {
+        workspaceId,
+        userId,
+      });
+
+      const workspace = await this.workspaceService.replaceWorkspace(
+        workspaceId,
+        userId,
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: "Workspace container replaced successfully.",
+        data: workspace,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
 }
 
 export default WorkspaceController;

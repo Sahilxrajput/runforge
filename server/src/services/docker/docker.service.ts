@@ -121,17 +121,24 @@ class DockerService {
     options: CreateWorkspaceContainerOptions,
   ): Promise<ContainerResult> {
     const { workspaceId, projectId, userId, runtime } = options;
+    
+    console.log(`Creating workspace container for workspaceId: ${workspaceId}, projectId: ${projectId}, userId: ${userId}, runtime: ${runtime}`);
 
     const image = RUNTIME_IMAGES[runtime];
+
+    console.log(`Using runtime image: ${image}`);
 
     if (!image) {
       throw new Error(`Unsupported runtime: ${runtime}`);
     }
-
+    
+    console.log(`Creating container with name: ${getWorkspaceName(workspaceId)}`);
     const containerName = getWorkspaceName(workspaceId);
 
     // Reuse an existing container.
     const existing = await this.getWorkspaceContainer(workspaceId);
+
+    console.log(`Existing container found: ${existing ? existing.Id : 'none'}`);
 
     if (existing) {
       return {
@@ -142,6 +149,7 @@ class DockerService {
 
     await this.ensureRuntimeImage(image);
 
+    console.log(`Ensuring workspace volume for workspaceId: ${workspaceId}`);
     const volumeName = await this.ensureWorkspaceVolume(workspaceId);
 
     let container: Docker.Container;

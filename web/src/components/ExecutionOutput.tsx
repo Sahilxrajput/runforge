@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useExecutionContext } from "@/providers/ExecutionProvider";
 
 export default function ExecutionOutput() {
-    const {
-        execution,
-        error,
-    } = useExecutionContext();
+    const { execution, error, sendInput } = useExecutionContext();
+    const [input, setInput] = useState("");
+    const [inputError, setInputError] = useState<string | null>(null);
 
     const outputRef = useRef<HTMLDivElement>(null);
 
@@ -26,6 +25,22 @@ export default function ExecutionOutput() {
     const running =
         execution?.status === "RUNNING" ||
         execution?.status === "QUEUED";
+
+    const handleSendInput = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+
+        if (!input.length || !running) return;
+
+        try {
+            setInputError(null);
+            await sendInput(input);
+            setInput("");
+        } catch (err) {
+            setInputError(
+                err instanceof Error ? err.message : "Failed to send input.",
+            );
+        }
+    };
 
     if (!execution) {
         return (
@@ -67,6 +82,33 @@ export default function ExecutionOutput() {
                         </span>
                     )}
             </div>
+
+            <form
+                onSubmit={handleSendInput}
+                className="flex shrink-0 items-center gap-2 border-t border-white/10 p-3"
+            >
+                <span className="font-mono text-xs text-green-400">&gt;</span>
+
+                <input
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    disabled={!running}
+                    placeholder={running ? "Enter program input..." : "No active execution"}
+                    className="min-w-0 flex-1 bg-transparent font-mono text-xs text-white outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+                />
+
+                <button
+                    type="submit"
+                    disabled={!running || !input.length}
+                    className="rounded bg-white/10 px-3 py-1.5 text-xs text-white hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                    Send
+                </button>
+            </form>
+
+            {inputError && (
+                <p className="px-3 pb-2 text-xs text-red-400">{inputError}</p>
+            )}
 
             <div className="flex h-8 shrink-0 items-center justify-between border-t border-white/10 px-3 text-[11px]">
                 <span className="text-muted-foreground">

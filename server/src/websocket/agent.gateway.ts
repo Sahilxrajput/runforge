@@ -752,6 +752,17 @@ export class AgentGateway {
     return [...this.agents.keys()];
   }
 
+  sendExecutionInput(
+    workspaceId: string,
+    executionId: string,
+    data: string,
+  ): boolean {
+    return this.sendToAgent(workspaceId, "execution.input", {
+      executionId,
+      data,
+    });
+  }
+
   close(): void {
     // Reject readiness waiters.
     for (const [workspaceId, waiter] of this.readinessWaiters) {

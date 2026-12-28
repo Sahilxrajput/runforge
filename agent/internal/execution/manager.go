@@ -16,6 +16,7 @@ import (
 
 const (
 	maxExecutions      = 2
+	maxInputSize       = 64 * 1024
 	maxOutputSize      = 1 * 1024 * 1024
 	executionTimeout   = 30 * time.Second
 	killGracePeriod    = 1 * time.Second
@@ -23,9 +24,10 @@ const (
 )
 
 var (
-	ErrExecutionExists   = errors.New("execution already exists")
-	ErrExecutionLimit    = errors.New("maximum concurrent executions reached")
-	ErrExecutionNotFound = errors.New("execution not found")
+	ErrExecutionExists        = errors.New("execution already exists")
+	ErrExecutionLimit         = errors.New("maximum concurrent executions reached")
+	ErrExecutionNotFound      = errors.New("execution not found")
+	ErrExecutionInputTooLarge = errors.New("execution input exceeds maximum size")
 )
 
 type Event struct {
@@ -42,6 +44,8 @@ type Event struct {
 type Session struct {
 	id         string
 	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	stdinMu    sync.Mutex
 	cancel     chan struct{}
 	cancelOnce sync.Once
 	startedAt  time.Time
@@ -98,6 +102,12 @@ func (m *Manager) Start(id, runtime, entryPath string) error {
 	cmd.Dir = m.workspace
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		m.remove(id)
+		return fmt.Errorf("create stdin pipe: %w", err)
+	}
+
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		m.remove(id)
@@ -117,7 +127,10 @@ func (m *Manager) Start(id, runtime, entryPath string) error {
 
 	session.mu.Lock()
 	session.cmd = cmd
+	session.stdin = stdin
 	session.mu.Unlock()
+
+	fmt.Println("[Execution] stdin pipe created:", id)
 
 	session.readers.Add(2)
 
@@ -133,8 +146,9 @@ func buildCommand(runtime, entryPath string) (string, []string, error) {
 		return "", nil, errors.New("invalid entry path")
 	}
 
-	// Normalize separators and reject absolute paths and traversal.
+	// Normalize and validate the entry path.
 	entryPath = filepath.ToSlash(entryPath)
+
 	if strings.HasPrefix(entryPath, "/") ||
 		strings.Contains(entryPath, "\\") ||
 		filepath.IsAbs(entryPath) {
@@ -142,7 +156,9 @@ func buildCommand(runtime, entryPath string) (string, []string, error) {
 	}
 
 	clean := filepath.ToSlash(filepath.Clean(entryPath))
-	if clean == "." || clean == ".." ||
+
+	if clean == "." ||
+		clean == ".." ||
 		strings.HasPrefix(clean, "../") {
 		return "", nil, errors.New("entry path escapes workspace")
 	}
@@ -154,7 +170,58 @@ func buildCommand(runtime, entryPath string) (string, []string, error) {
 			!strings.HasSuffix(clean, ".cjs") {
 			return "", nil, errors.New("Node execution requires a JavaScript entry file")
 		}
+
 		return "node", []string{clean}, nil
+
+	case "python":
+		if !strings.HasSuffix(clean, ".py") {
+			return "", nil, errors.New("Python execution requires a .py entry file")
+		}
+
+		return "python3", []string{clean}, nil
+
+	case "java":
+		if !strings.HasSuffix(clean, ".java") {
+			return "", nil, errors.New("Java execution requires a .java entry file")
+		}
+
+		script := `
+set -eu
+
+BUILD_DIR="$(mktemp -d /workspace/.runforge-java-XXXXXX)"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+
+SOURCE="$1"
+CLASS_NAME="${SOURCE##*/}"
+CLASS_NAME="${CLASS_NAME%.java}"
+
+javac -encoding UTF-8 -d "$BUILD_DIR" "$SOURCE"
+java -cp "$BUILD_DIR" "$CLASS_NAME"
+`
+
+		return "sh", []string{"-c", script, "runforge", clean}, nil
+
+	case "cpp":
+		if !strings.HasSuffix(clean, ".cpp") &&
+			!strings.HasSuffix(clean, ".cc") &&
+			!strings.HasSuffix(clean, ".cxx") {
+			return "", nil, errors.New("C++ execution requires a C++ source file")
+		}
+
+		script := `
+set -eu
+
+BUILD_DIR="$(mktemp -d /workspace/.runforge-cpp-XXXXXX)"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+
+SOURCE="$1"
+
+g++ -std=c++20 -O2 -pipe "$SOURCE" -o "$BUILD_DIR/program"
+"$BUILD_DIR/program"
+`
+
+		return "sh", []string{"-c", script, "runforge", clean}, nil
+
 	default:
 		return "", nil, fmt.Errorf("unsupported execution runtime: %s", runtime)
 	}
@@ -217,7 +284,40 @@ func (m *Manager) readStream(
 	}
 }
 
+func (m *Manager) Input(id, data string) error {
+	fmt.Println("[Execution] input received:", id)
+	if len(data) > maxInputSize {
+		return ErrExecutionInputTooLarge
+	}
+
+	m.mu.Lock()
+	session, exists := m.sessions[id]
+	m.mu.Unlock()
+
+	if !exists {
+		return ErrExecutionNotFound
+	}
+
+	session.stdinMu.Lock()
+	defer session.stdinMu.Unlock()
+
+	session.mu.Lock()
+	stdin := session.stdin
+	session.mu.Unlock()
+
+	if stdin == nil {
+		return errors.New("execution stdin is unavailable")
+	}
+
+	if _, err := io.WriteString(stdin, data); err != nil {
+		return fmt.Errorf("write execution stdin: %w", err)
+	}
+
+	return nil
+}
+
 func (m *Manager) wait(session *Session) {
+	fmt.Println("[Execution] wait started:", session.id)
 	session.mu.Lock()
 	cmd := session.cmd
 	session.mu.Unlock()
@@ -249,6 +349,20 @@ func (m *Manager) wait(session *Session) {
 		timedOut = true
 		waitErr = m.terminate(cmd, done)
 	}
+
+	session.stdinMu.Lock()
+
+	session.mu.Lock()
+	stdin := session.stdin
+	session.stdin = nil
+	session.mu.Unlock()
+
+	if stdin != nil {
+		fmt.Println("[Execution] closing stdin:", session.id)
+		_ = stdin.Close()
+	}
+
+	session.stdinMu.Unlock()
 
 	exitCode := 0
 	status := "COMPLETED"

@@ -180,6 +180,15 @@ class WorkspaceService {
       },
     });
   }
+
+  /**
+ * Replace the workspace container with the latest runtime image.
+ * Persistent workspace volume and project files are preserved.
+ */
+async replaceWorkspace(workspaceId: string, userId: string) {
+  return this.workspaceManager.replaceWorkspace(workspaceId, userId);
+}
+
 }
 
 export default WorkspaceService;

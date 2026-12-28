@@ -1,4 +1,3 @@
-
 # Build stage: compile the Go Agent.
 FROM golang:1.25-alpine AS agent-builder
 
