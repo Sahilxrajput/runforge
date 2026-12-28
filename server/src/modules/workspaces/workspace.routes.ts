@@ -1,14 +1,33 @@
 import { Router } from "express";
 import WorkspaceController from "./workspace.controller.js";
 import WorkspaceService from "./workspace.service.js";
+import ExecutionController from "./execution.controller.js";
+import ExecutionService from "./execution.service.js";
 
-export function createWorkspaceRoutes(workspaceService: WorkspaceService) {
+export function createWorkspaceRoutes(
+  workspaceService: WorkspaceService,
+  executionService: ExecutionService,
+) {
   const router = Router();
-  const controller = new WorkspaceController(workspaceService);
 
-  // Workspace collection
+  const controller = new WorkspaceController(workspaceService);
+  const executionController = new ExecutionController(executionService);
+
   router.get("/", controller.getUserWorkspaces);
   router.post("/", controller.createWorkspace);
+
+  // Execution actions
+  router.post("/:workspaceId/executions", executionController.startExecution);
+
+  router.get(
+    "/:workspaceId/executions/:executionId",
+    executionController.getExecution,
+  );
+
+  router.post(
+    "/:workspaceId/executions/:executionId/cancel",
+    executionController.cancelExecution,
+  );
 
   // Workspace actions
   router.get("/:workspaceId/status", controller.getWorkspaceStatus);

@@ -62,6 +62,12 @@ export interface AgentFileResult {
   error?: string;
 }
 
+export type ExecutionAgentEvent = (
+  workspaceId: string,
+  type: "execution:output" | "execution:completed" | "execution:error",
+  payload: Record<string, unknown>,
+) => void;
+
 interface AgentGatewayOptions {
   prisma: PrismaClient;
   server: Server;
@@ -119,6 +125,7 @@ function sendMessage<T>(
 export class AgentGateway {
   private readonly wss: WebSocketServer;
   private readonly terminalListeners = new Set<TerminalAgentEvent>();
+  private readonly executionListeners = new Set<ExecutionAgentEvent>();
   private readonly agents = new Map<string, AgentConnection>();
   private readonly pendingRequests = new Map<string, PendingAgentRequest>();
   private readonly readinessWaiters = new Map<
@@ -279,6 +286,11 @@ export class AgentGateway {
       });
 
       try {
+        console.log("[Agent Gateway] Sending request:", {
+          workspaceId,
+          type,
+          id: requestId,
+        });
         connection.socket.send(JSON.stringify(message), (error) => {
           if (!error) return;
 
@@ -424,6 +436,42 @@ export class AgentGateway {
             break;
           }
 
+          case "execution.started": {
+            this.handleAgentResponse(registeredWorkspaceId!, socket, message);
+            break;
+          }
+
+          case "execution.output": {
+            this.emitExecutionEvent(
+              registeredWorkspaceId!,
+              "execution:output",
+              message.payload,
+            );
+            break;
+          }
+
+          case "execution.completed": {
+            this.emitExecutionEvent(
+              registeredWorkspaceId!,
+              "execution:completed",
+              message.payload,
+            );
+            break;
+          }
+
+          case "execution.error": {
+            if (message.id) {
+              this.handleAgentResponse(registeredWorkspaceId!, socket, message);
+            } else {
+              this.emitExecutionEvent(
+                registeredWorkspaceId!,
+                "execution:error",
+                message.payload,
+              );
+            }
+            break;
+          }
+
           case "terminal.error": {
             if (message.id) {
               // A correlated error response, such as a failed terminal.start.
@@ -475,6 +523,29 @@ export class AgentGateway {
     socket.on("error", (error) => {
       console.error("[Agent Gateway] Socket error:", error);
     });
+  }
+
+  onExecutionEvent(listener: ExecutionAgentEvent): () => void {
+    this.executionListeners.add(listener);
+
+    return () => {
+      this.executionListeners.delete(listener);
+    };
+  }
+
+  private emitExecutionEvent(
+    workspaceId: string,
+    type: "execution:output" | "execution:completed" | "execution:error",
+    payload: unknown,
+  ): void {
+    const data =
+      payload && typeof payload === "object"
+        ? (payload as Record<string, unknown>)
+        : {};
+
+    for (const listener of this.executionListeners) {
+      listener(workspaceId, type, data);
+    }
   }
 
   private rejectPendingRequests(

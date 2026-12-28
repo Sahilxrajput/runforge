@@ -37,6 +37,13 @@ const (
 	TypeTerminalOutput  = "terminal.output"
 	TypeTerminalExit    = "terminal.exit"
 	TypeTerminalError   = "terminal.error"
+
+	TypeExecutionStart     = "execution.start"
+	TypeExecutionStarted   = "execution.started"
+	TypeExecutionOutput    = "execution.output"
+	TypeExecutionCompleted = "execution.completed"
+	TypeExecutionCancel    = "execution.cancel"
+	TypeExecutionError     = "execution.error"
 )
 
 type Message struct {
@@ -135,6 +142,38 @@ type TerminalExitPayload struct {
 type TerminalErrorPayload struct {
 	TerminalID string `json:"terminalId,omitempty"`
 	Error      string `json:"error"`
+}
+
+type ExecutionStartRequest struct {
+	ExecutionID string `json:"executionId"`
+	Runtime     string `json:"runtime"`
+	EntryPath   string `json:"entryPath"`
+}
+
+type ExecutionStartedPayload struct {
+	ExecutionID string `json:"executionId"`
+}
+
+type ExecutionOutputPayload struct {
+	ExecutionID string `json:"executionId"`
+	Stream      string `json:"stream"`
+	Data        string `json:"data"`
+}
+
+type ExecutionCompletedPayload struct {
+	ExecutionID string `json:"executionId"`
+	ExitCode    int    `json:"exitCode"`
+	Status      string `json:"status"`
+	DurationMs  int64  `json:"durationMs"`
+}
+
+type ExecutionCancelRequest struct {
+	ExecutionID string `json:"executionId"`
+}
+
+type ExecutionErrorPayload struct {
+	ExecutionID string `json:"executionId,omitempty"`
+	Error       string `json:"error"`
 }
 
 func NewMessage(messageType string, payload any) (Message, error) {

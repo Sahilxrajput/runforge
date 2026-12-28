@@ -11,6 +11,7 @@ import { checkDockerConnection } from "./config/docker.js";
 import { dockerService } from "./services/docker/docker.service.js";
 import { TerminalGateway } from "./modules/workspaces/terminal.gateway.js";
 import { AgentGateway } from "./websocket/agent.gateway.js";
+import ExecutionService from "./modules/workspaces/execution.service.js";
 
 import WorkspaceManager from "./modules/workspaces/workspace.manager.js";
 import WorkspaceService from "./modules/workspaces/workspace.service.js";
@@ -47,9 +48,9 @@ async function bootstrap() {
 
     const workspaceService = new WorkspaceService(prisma, workspaceManager);
     const filesService = new FilesService(prisma, agentGateway);
+    const executionService = new ExecutionService(prisma, agentGateway);
 
-    const app = createApp(workspaceService, filesService);
-
+    const app = createApp(workspaceService, filesService, executionService);
     server.on("request", app);
 
     const terminalGateway = new TerminalGateway(
@@ -73,6 +74,7 @@ async function bootstrap() {
       shuttingDown = true;
       console.log("Shutting down RunForge...");
 
+      executionService.close();
       agentGateway.close();
 
       terminalGateway.close(async () => {

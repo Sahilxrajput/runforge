@@ -400,6 +400,25 @@ class DockerService {
       return false;
     }
   }
+
+  async replaceWorkspaceContainer(options: {
+    workspaceId: string;
+    projectId: string;
+    userId: string;
+    runtime: RuntimeType;
+  }) {
+    const existing = await this.getWorkspaceContainer(options.workspaceId);
+
+    if (existing) {
+      if (existing.State.Running) {
+        await this.stopContainer(existing.Id);
+      }
+
+      await this.removeContainer(existing.Id);
+    }
+
+    return this.createWorkspaceContainer(options);
+  }
 }
 
 export const dockerService = new DockerService();

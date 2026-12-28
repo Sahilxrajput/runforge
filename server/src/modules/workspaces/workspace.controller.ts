@@ -25,6 +25,7 @@ class WorkspaceController {
     let status = 500;
 
     if (
+      message === "Execution not found." ||
       message === "Workspace not found." ||
       message === "Project not found."
     ) {

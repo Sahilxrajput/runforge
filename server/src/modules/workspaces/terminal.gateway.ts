@@ -58,6 +58,13 @@ export class TerminalGateway {
         ...payload,
       });
     });
+
+    this.agentGateway.onExecutionEvent((workspaceId, type, payload) => {
+      this.io.to(`workspace:${workspaceId}`).emit(type, {
+        workspaceId,
+        ...payload,
+      });
+    });
   }
 
   private async verifyWorkspace(
@@ -81,6 +88,12 @@ export class TerminalGateway {
 
     socket.on("terminal:start", async (payload: TerminalPayload) => {
       try {
+        console.log("[Socket] terminal:start", {
+          socketId: socket.id,
+          userId,
+          workspaceId: payload?.workspaceId,
+        });
+
         if (!payload?.workspaceId) {
           throw new Error("Workspace ID is required");
         }
@@ -95,9 +108,6 @@ export class TerminalGateway {
           throw new Error("Invalid terminal ID");
         }
 
-        const room = `workspace:${payload.workspaceId}`;
-        await socket.join(room);
-
         const result = await this.agentGateway.requestAgent<
           { terminalId: string; cols: number; rows: number },
           { success?: boolean; error?: string }
@@ -110,6 +120,9 @@ export class TerminalGateway {
         if (result?.success === false || result?.error) {
           throw new Error(result.error ?? "Failed to start terminal");
         }
+
+        const room = `workspace:${payload.workspaceId}`;
+        await socket.join(room);
 
         socket.emit("terminal:started", {
           workspaceId: payload.workspaceId,
@@ -171,11 +184,19 @@ export class TerminalGateway {
           throw new Error("Workspace not found or not running");
         }
 
-        this.agentGateway.sendToAgent(payload.workspaceId, "terminal.resize", {
-          terminalId: payload.terminalId,
-          cols: Math.min(Math.max(payload.cols!, 20), 300),
-          rows: Math.min(Math.max(payload.rows!, 5), 100),
-        });
+        const sent = this.agentGateway.sendToAgent(
+          payload.workspaceId,
+          "terminal.resize",
+          {
+            terminalId: payload.terminalId,
+            cols: Math.min(Math.max(payload.cols!, 20), 300),
+            rows: Math.min(Math.max(payload.rows!, 5), 100),
+          },
+        );
+
+        if (!sent) {
+          throw new Error("Workspace Agent is disconnected");
+        }
       } catch (error) {
         socket.emit("terminal:error", {
           terminalId: payload?.terminalId,
@@ -194,9 +215,17 @@ export class TerminalGateway {
           throw new Error("Workspace not found or not running");
         }
 
-        this.agentGateway.sendToAgent(payload.workspaceId, "terminal.stop", {
-          terminalId: payload.terminalId,
-        });
+        const sent = this.agentGateway.sendToAgent(
+          payload.workspaceId,
+          "terminal.stop",
+          {
+            terminalId: payload.terminalId,
+          },
+        );
+
+        if (!sent) {
+          throw new Error("Workspace Agent is disconnected");
+        }
       } catch (error) {
         socket.emit("terminal:error", {
           terminalId: payload?.terminalId,
@@ -205,14 +234,45 @@ export class TerminalGateway {
       }
     });
 
-    socket.on("terminal:join", async (payload: { workspaceId: string }) => {
-      if (
-        payload?.workspaceId &&
-        (await this.verifyWorkspace(payload.workspaceId, userId))
-      ) {
-        await socket.join(`workspace:${payload.workspaceId}`);
-      }
-    });
+    socket.on(
+      "terminal:join",
+      async (
+        payload: { workspaceId: string },
+        callback?: (response: { success: boolean; message?: string }) => void,
+      ) => {
+        try {
+          console.log("[Socket] terminal:join", {
+            socketId: socket.id,
+            userId,
+            workspaceId: payload?.workspaceId,
+          });
+
+          if (!payload?.workspaceId) {
+            throw new Error("Workspace ID is required.");
+          }
+
+          const valid = await this.verifyWorkspace(payload.workspaceId, userId);
+
+          if (!valid) {
+            throw new Error("Workspace not found or not running.");
+          }
+
+          await socket.join(`workspace:${payload.workspaceId}`);
+
+          callback?.({
+            success: true,
+          });
+        } catch (error) {
+          callback?.({
+            success: false,
+            message:
+              error instanceof Error
+                ? error.message
+                : "Failed to join workspace.",
+          });
+        }
+      },
+    );
 
     socket.on("terminal:leave", async (payload: { workspaceId: string }) => {
       if (payload?.workspaceId) {

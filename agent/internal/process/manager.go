@@ -101,14 +101,21 @@ func (m *Manager) Start(id string, cols, rows uint16) error {
 	}
 
 	m.mu.Lock()
-	// Recheck after starting the process, since another request may have
-	// created a session with this ID in the meantime.
-	if _, exists := m.sessions[id]; exists || len(m.sessions) >= maxTerminals {
+
+	if _, exists := m.sessions[id]; exists {
 		m.mu.Unlock()
 		_ = terminateProcess(cmd)
 		_ = ptmx.Close()
 		return ErrTerminalExists
 	}
+
+	if len(m.sessions) >= maxTerminals {
+		m.mu.Unlock()
+		_ = terminateProcess(cmd)
+		_ = ptmx.Close()
+		return ErrTooManyTerminals
+	}
+
 	m.sessions[id] = session
 	m.mu.Unlock()
 

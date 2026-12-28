@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"runforge/agent/internal/config"
+	"runforge/agent/internal/execution"
 	"runforge/agent/internal/files"
 	"runforge/agent/internal/process"
 	"runforge/agent/internal/security"
@@ -136,7 +137,7 @@ func (c *Client) runConnection(ctx context.Context) error {
 
 	go c.writeLoop(connCtx, conn, outbound, writeErrors)
 
-	fileHandler := c.handler
+	handler := c.handler
 
 	manager := process.NewManager("/workspace", func(event process.Event) error {
 		var (
@@ -168,12 +169,50 @@ func (c *Client) runConnection(ctx context.Context) error {
 		return enqueueMessage(connCtx, outbound, message)
 	})
 
-	fileHandler.SetProcessManager(manager)
+	handler.SetProcessManager(manager)
+	executionManager := execution.NewManager("/workspace", func(event execution.Event) error {
+		var (
+			message Message
+			err     error
+		)
+
+		switch event.Type {
+		case TypeExecutionOutput:
+			message, err = NewMessage(TypeExecutionOutput, ExecutionOutputPayload{
+				ExecutionID: event.ExecutionID,
+				Stream:      event.Stream,
+				Data:        event.Data,
+			})
+
+		case TypeExecutionCompleted:
+			message, err = NewMessage(TypeExecutionCompleted, ExecutionCompletedPayload{
+				ExecutionID: event.ExecutionID,
+				ExitCode:    event.ExitCode,
+				Status:      event.Status,
+				DurationMs:  event.DurationMs,
+			})
+
+		default:
+			return fmt.Errorf("unsupported execution event: %s", event.Type)
+		}
+
+		if err != nil {
+			return err
+		}
+
+		return enqueueMessage(connCtx, outbound, message)
+	})
+
+	handler.SetExecutionManager(executionManager)
 
 	defer func() {
 		cancel()
+
 		manager.StopAll()
-		fileHandler.SetProcessManager(nil)
+		executionManager.StopAll()
+
+		handler.SetProcessManager(nil)
+		handler.SetExecutionManager(nil)
 	}()
 
 	c.logger.Info("connected to backend")
@@ -201,7 +240,7 @@ func (c *Client) runConnection(ctx context.Context) error {
 		return err
 	}
 
-	messages := make(chan []byte)
+	messages := make(chan []byte, 32)
 	readErrors := make(chan error, 1)
 
 	go func() {
@@ -259,12 +298,12 @@ func (c *Client) runConnection(ctx context.Context) error {
 			}
 
 			c.logger.Info(
-				"received backend message",
+				"dispatching backend message",
 				"type", incoming.Type,
 				"id", incoming.ID,
 			)
 
-			response, err := fileHandler.Handle(data)
+			response, err := handler.Handle(data)
 			if err != nil {
 				c.logger.Error(
 					"message handling failed",
@@ -276,6 +315,12 @@ func (c *Client) runConnection(ctx context.Context) error {
 			}
 
 			if response != nil {
+				c.logger.Info(
+					"sending agent response",
+					"type", response.Type,
+					"id", response.ID,
+				)
+
 				if err := enqueueMessage(connCtx, outbound, *response); err != nil {
 					return err
 				}
