@@ -1,6 +1,6 @@
 import { dirname } from "@/lib/paths";
-import { useFiles } from "@/store/files";
-import { flushAll, useWorkspace } from "@/store/workspace";
+import { useFiles } from "@/stores/files";
+import { flushAll, useWorkspace } from "@/stores/workspace";
 
 const find = (path: string) =>
   useFiles.getState().files.find((f) => f.path === path);

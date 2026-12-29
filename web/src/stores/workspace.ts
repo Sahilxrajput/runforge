@@ -7,7 +7,7 @@ import {
 
 import { dirname, isWithin, validateName } from "@/lib/paths";
 import { getFiles } from "@/services/files";
-import { useFiles } from "@/store/files";
+import { useFiles } from "@/stores/files";
 import type { Entries, Entry, ProjectType } from "@/types/project";
 
 const SAVE_DELAY = 800;

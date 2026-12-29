@@ -16,8 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 import { createProject } from "@/services/projects";
-import { useProjects } from "@/store/projects";
-import { useFiles } from "@/store/files";
+import { useProjects } from "@/stores/projects";
+import { useFiles } from "@/stores/files";
 
 import type { CreateProjectPayload } from "@/types";
 

@@ -4,14 +4,14 @@ import { Play, Square, Loader2 } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { useWorkspace } from "@/store/workspace";
+import { useWorkspace } from "@/stores/workspace";
 import { useExecutionContext } from "@/providers/ExecutionProvider";
 
 interface RunControlsProps {
     onRun: () => void;
 }
 
-export default function RunControls({onRun}: RunControlsProps) {
+export default function RunControls({ onRun }: RunControlsProps) {
     const activePath = useWorkspace((state) => state.activePath);
 
     const {

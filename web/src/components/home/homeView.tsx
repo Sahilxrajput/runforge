@@ -6,7 +6,7 @@ import { NewProject } from "@/components/home/newProject";
 import { ProjectList } from "@/components/home/projectList";
 import { SiteHeader } from "@/components/home/siteHeader";
 import { authClient } from "@/lib/auth-client";
-import { useProjects } from "@/store/projects";
+import { useProjects } from "@/stores/projects";
 
 export function HomeView() {
     const { data: session, isPending } = authClient.useSession();

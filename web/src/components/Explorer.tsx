@@ -23,8 +23,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { basename, dirname } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 
-import { useWorkspace } from "@/store/workspace";
-import { useFiles } from "@/store/files";
+import { useWorkspace } from "@/stores/workspace";
+import { useFiles } from "@/stores/files";
 import { getLanguageFromFileName } from "@/lib/file-language";
 import { FileIcon } from "./FileIcon";
 import type { Entry } from "@/types";

@@ -1,16 +1,29 @@
 // A small simulated shell that operates on the in-browser workspace.
 // To get a real shell, replace this with a WebSocket connected to a PTY on a server.
 import { basename, dirname, isWithin, join } from "@/lib/paths";
-import { has, isDir, useWorkspace } from "@/store/workspace";
+import { has, isDir, useWorkspace } from "@/stores/workspace";
 
 const c = (code: number, text: string) => `\x1b[${code}m${text}\x1b[0m`;
 
 export const COMMANDS = [
-  "help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "rm", "mv", "echo", "tree", "open", "clear",
+  "help",
+  "ls",
+  "cd",
+  "pwd",
+  "cat",
+  "mkdir",
+  "touch",
+  "rm",
+  "mv",
+  "echo",
+  "tree",
+  "open",
+  "clear",
 ];
 
 export function resolve(cwd: string, input: string) {
-  const absolute = input.startsWith("/") || input === "~" || input.startsWith("~/");
+  const absolute =
+    input.startsWith("/") || input === "~" || input.startsWith("~/");
   const parts = absolute ? [] : cwd.split("/").filter(Boolean);
   for (const part of input.replace(/^~/, "").split("/")) {
     if (!part || part === ".") continue;
@@ -46,10 +59,12 @@ function tree(dir: string, prefix = ""): string[] {
 }
 
 function tokenize(line: string) {
-  return [...line.matchAll(/"([^"]*)"|'([^']*)'|(>>|>)|([^\s>"']+)/g)].map((m) => ({
-    value: m[1] ?? m[2] ?? m[3] ?? m[4],
-    operator: m[3] !== undefined,
-  }));
+  return [...line.matchAll(/"([^"]*)"|'([^']*)'|(>>|>)|([^\s>"']+)/g)].map(
+    (m) => ({
+      value: m[1] ?? m[2] ?? m[3] ?? m[4],
+      operator: m[3] !== undefined,
+    }),
+  );
 }
 
 export type Result = { output: string; cwd: string; clear?: boolean };
@@ -59,8 +74,11 @@ export function run(line: string, cwd: string): Result {
   if (!tokens.length) return { output: "", cwd };
 
   const redirectAt = tokens.findIndex((t) => t.operator);
-  const redirect = redirectAt >= 0 ? tokens.slice(redirectAt, redirectAt + 2) : null;
-  const [command, ...args] = tokens.slice(0, redirect ? redirectAt : undefined).map((t) => t.value);
+  const redirect =
+    redirectAt >= 0 ? tokens.slice(redirectAt, redirectAt + 2) : null;
+  const [command, ...args] = tokens
+    .slice(0, redirect ? redirectAt : undefined)
+    .map((t) => t.value);
   const flags = args.filter((a) => a.startsWith("-"));
   const targets = args.filter((a) => !a.startsWith("-"));
   const store = () => useWorkspace.getState();
@@ -82,7 +100,8 @@ export function run(line: string, cwd: string): Result {
       break;
     case "ls": {
       const path = resolve(cwd, targets[0] ?? ".");
-      if (isDir(store().entries, path)) out.push(children(path).map(label).join("  "));
+      if (isDir(store().entries, path))
+        out.push(children(path).map(label).join("  "));
       else if (has(store().entries, path)) out.push(basename(path));
       else fail(`${targets[0]}: no such file or directory`);
       break;
@@ -117,7 +136,10 @@ export function run(line: string, cwd: string): Result {
       for (const target of targets) {
         const path = resolve(cwd, target);
         if (command === "touch" && has(store().entries, path)) continue;
-        const error = store().createEntry(path, command === "mkdir" ? "dir" : "file");
+        const error = store().createEntry(
+          path,
+          command === "mkdir" ? "dir" : "file",
+        );
         if (error) fail(`${target}: ${error}`);
       }
       break;
@@ -126,8 +148,12 @@ export function run(line: string, cwd: string): Result {
       for (const target of targets) {
         const path = resolve(cwd, target);
         if (!path) fail("refusing to remove the workspace root");
-        else if (!has(store().entries, path)) fail(`${target}: no such file or directory`);
-        else if (isDir(store().entries, path) && !flags.some((f) => /r/i.test(f)))
+        else if (!has(store().entries, path))
+          fail(`${target}: no such file or directory`);
+        else if (
+          isDir(store().entries, path) &&
+          !flags.some((f) => /r/i.test(f))
+        )
           fail(`${target}: is a directory (use rm -r)`);
         else store().removePath(path);
       }
@@ -151,14 +177,22 @@ export function run(line: string, cwd: string): Result {
     default:
       out.push(
         c(31, `${command}: command not found`),
-        c(90, "This is a simulated shell with no language runtimes. Type 'help'."),
+        c(
+          90,
+          "This is a simulated shell with no language runtimes. Type 'help'.",
+        ),
       );
   }
 
   if (redirect) {
     const [operator, target] = redirect;
-    if (!target) return { output: c(31, "syntax error: missing file after redirect"), cwd };
-    if (command !== "echo") return { output: c(31, "redirect is only supported with echo"), cwd };
+    if (!target)
+      return {
+        output: c(31, "syntax error: missing file after redirect"),
+        cwd,
+      };
+    if (command !== "echo")
+      return { output: c(31, "redirect is only supported with echo"), cwd };
     const path = resolve(cwd, target.value);
     const text = `${out.join("\n")}\n`;
     const { entries } = store();
@@ -167,8 +201,12 @@ export function run(line: string, cwd: string): Result {
       return { output: error ? c(31, `${target.value}: ${error}`) : "", cwd };
     }
     const entry = entries[path];
-    if (entry.type === "dir") return { output: c(31, `${target.value}: is a directory`), cwd };
-    store().writeFile(path, operator.value === ">>" ? entry.content + text : text);
+    if (entry.type === "dir")
+      return { output: c(31, `${target.value}: is a directory`), cwd };
+    store().writeFile(
+      path,
+      operator.value === ">>" ? entry.content + text : text,
+    );
     return { output: "", cwd };
   }
 
