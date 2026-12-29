@@ -25,7 +25,7 @@ import Explorer from "@/features/explorer/components/Explorer";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-import ExecutionProvider from "@/providers/ExecutionProvider";
+import ExecutionProvider from "@/features/execution/providers/ExecutionProvider";
 import WorkspaceSocketProvider from "@/providers/WorkspaceSocketProvider";
 
 import { flushAll, useWorkspace } from "@/stores/workspace";

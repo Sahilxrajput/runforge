@@ -2,12 +2,9 @@
 
 import { useRef } from "react";
 
-import { useTerminal } from "@/hooks/useTerminal";
+import { useTerminal } from "@/features/terminal/hooks/useTerminal";
 
-interface TerminalProps {
-    visible: boolean;
-    workspaceId: string | null;
-}
+import type { TerminalProps } from "@/features/terminal/types/terminal.types";
 
 export default function Terminal({
     visible,
@@ -15,10 +12,7 @@ export default function Terminal({
 }: TerminalProps) {
     const host = useRef<HTMLDivElement>(null);
 
-    const {
-        status,
-        error,
-    } = useTerminal({
+    const { status, error } = useTerminal({
         workspaceId,
         visible,
         host,

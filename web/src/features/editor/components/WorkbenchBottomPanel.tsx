@@ -1,11 +1,10 @@
-
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import Terminal from "@/components/Terminal";
-import ExecutionOutput from "@/components/ExecutionOutput";
+import Terminal from "@/features/terminal/components/Terminal";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import ExecutionOutput from "@/features/execution/components/ExecutionOutput";
 
 interface WorkbenchBottomPanelProps {
     activeTab: "terminal" | "output";
@@ -93,7 +92,7 @@ export default function WorkbenchBottomPanel({
                 )}
             >
                 {workspaceId ? (
-                    <ExecutionOutput />
+                    <ExecutionOutput/>
                 ) : (
                     <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
                         Start your workspace to run files.

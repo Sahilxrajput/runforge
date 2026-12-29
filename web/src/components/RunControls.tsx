@@ -1,11 +1,12 @@
+
 "use client";
 
-import { Play, Square, Loader2 } from "lucide-react";
 import { useState } from "react";
+import { Loader2, Play, Square } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useWorkspace } from "@/stores/workspace";
-import { useExecutionContext } from "@/providers/ExecutionProvider";
+import { useExecutionContext } from "@/features/execution/providers/ExecutionProvider";
 
 interface RunControlsProps {
     onRun: () => void;
@@ -16,51 +17,68 @@ export default function RunControls({ onRun }: RunControlsProps) {
 
     const {
         execution,
+        error: executionError,
         isReady,
         startExecution,
         cancelExecution,
     } = useExecutionContext();
 
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [starting, setStarting] = useState(false);
+    const [stopping, setStopping] = useState(false);
+    const [localError, setLocalError] = useState<string | null>(null);
 
     const running =
         execution?.status === "RUNNING" ||
         execution?.status === "QUEUED";
 
+    const error = localError ?? executionError;
+
     const handleRun = async () => {
-        if (!activePath || !isReady || running) return;
+        if (!activePath || !isReady || running || starting) return;
 
-        onRun();
-
-        setLoading(true);
-        setError(null);
+        setStarting(true);
+        setLocalError(null);
 
         try {
+            onRun();
             await startExecution(activePath);
         } catch (err) {
-            setError(
-                err instanceof Error ? err.message : "Execution failed.",
+            setLocalError(
+                err instanceof Error
+                    ? err.message
+                    : "Execution failed.",
             );
         } finally {
-            setLoading(false);
+            setStarting(false);
         }
     };
 
     const handleStop = async () => {
+        if (stopping) return;
+
+        setStopping(true);
+        setLocalError(null);
+
         try {
             await cancelExecution();
         } catch (err) {
-            setError(
-                err instanceof Error ? err.message : "Failed to stop execution.",
+            setLocalError(
+                err instanceof Error
+                    ? err.message
+                    : "Failed to stop execution.",
             );
+        } finally {
+            setStopping(false);
         }
     };
 
     return (
         <div className="flex items-center gap-2">
             {error && (
-                <span className="max-w-48 truncate text-xs text-destructive">
+                <span
+                    title={error}
+                    className="max-w-48 truncate text-xs text-destructive"
+                >
                     {error}
                 </span>
             )}
@@ -70,22 +88,27 @@ export default function RunControls({ onRun }: RunControlsProps) {
                     size="sm"
                     variant="destructive"
                     onClick={handleStop}
+                    disabled={stopping}
                 >
-                    <Square className="mr-1.5 size-3.5" />
-                    Stop
+                    {stopping ? (
+                        <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                    ) : (
+                        <Square className="mr-1.5 size-3.5" />
+                    )}
+                    {stopping ? "Stopping..." : "Stop"}
                 </Button>
             ) : (
                 <Button
                     size="sm"
                     onClick={handleRun}
-                    disabled={!activePath || !isReady || loading}
+                    disabled={!activePath || !isReady || starting}
                 >
-                    {loading ? (
+                    {starting ? (
                         <Loader2 className="mr-1.5 size-3.5 animate-spin" />
                     ) : (
                         <Play className="mr-1.5 size-3.5" />
                     )}
-                    Run
+                    {starting ? "Starting..." : "Run"}
                 </Button>
             )}
         </div>
