@@ -91,6 +91,7 @@ model Project {
     description String?           @db.Text
     template    String            @default("node")
     visibility  ProjectVisibility @default(PRIVATE)
+    entryFile  String?
 
     ownerId String
     owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)

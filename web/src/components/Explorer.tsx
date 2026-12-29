@@ -27,7 +27,7 @@ import { useWorkspace } from "@/store/workspace";
 import { useFiles } from "@/store/files";
 import { getLanguageFromFileName } from "@/lib/file-language";
 import { FileIcon } from "./FileIcon";
-import { Entry } from "@/types";
+import type { Entry } from "@/types";
 
 type Editing =
     | { mode: "create"; parent: string; type: Entry["type"] }
@@ -101,7 +101,7 @@ function NameInput({
                 }}
                 onChange={(e) => {
                     setValue(e.target.value);
-                    setValue?.(e.target.value);
+                    onChange?.(e.target.value);
                     setError(null);
                 }}
                 onBlur={() => void commit(true)}
@@ -496,6 +496,7 @@ export default function Explorer({ projectName }: { projectName: string }) {
 
                                         if (folder) toggleDir(path);
                                         else openFile(path);
+
                                     }}
                                     onKeyDown={(e) => {
                                         if (renaming) return;

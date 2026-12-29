@@ -6,7 +6,6 @@ import {
 } from "zustand/middleware";
 
 import { dirname, isWithin, validateName } from "@/lib/paths";
-import { PROJECT_TEMPLATES } from "@/lib/projectTemplates";
 import { getFiles } from "@/services/files";
 import { useFiles } from "@/store/files";
 import type { Entries, Entry, ProjectType } from "@/types/project";
@@ -62,12 +61,21 @@ export const isDir = (entries: Entries, path: string): boolean =>
 export const isFile = (entries: Entries, path: string): boolean =>
   has(entries, path) && entries[path].type === "file";
 
+const PROJECT_TYPES: ProjectType[] = [
+  "node",
+  "javascript",
+  "python",
+  "java",
+  "cpp",
+  "react",
+];
+
 const isProjectType = (value: unknown): value is ProjectType =>
-  typeof value === "string" && Object.hasOwn(PROJECT_TEMPLATES, value);
+  typeof value === "string" && PROJECT_TYPES.includes(value as ProjectType);
 
 const inferProjectType = (entries: Entries): ProjectType => {
   const paths = Object.keys(entries);
-  const endsWith = (ext: string) => paths.some((p) => p.endsWith(ext));
+  const endsWith = (ext: string) => paths.some((path) => path.endsWith(ext));
 
   if (
     endsWith(".tsx") ||
@@ -76,12 +84,23 @@ const inferProjectType = (entries: Entries): ProjectType => {
   ) {
     return "react";
   }
+
   if (endsWith(".java")) return "java";
   if (endsWith(".cpp")) return "cpp";
-  if (endsWith(".py")) return "py";
+  if (endsWith(".py")) return "python";
 
-  return "js";
+  return "javascript";
 };
+
+const createEmptyWorkspace = (type: ProjectType = "javascript") => ({
+  projectId: null as string | null,
+  projectType: type,
+  entries: {} as Entries,
+  openTabs: [] as string[],
+  activePath: null as string | null,
+  expanded: [] as string[],
+  saveStatus: {} as Record<string, SaveStatus>,
+});
 
 // Storage should never crash the editor.
 const safeStorage: StateStorage = {
@@ -110,21 +129,6 @@ const safeStorage: StateStorage = {
 
 const expandedDirs = (entries: Entries) =>
   Object.keys(entries).filter((path) => entries[path].type === "dir");
-
-const createTemplateState = (type: ProjectType) => {
-  const template = PROJECT_TEMPLATES[type];
-  const entries: Entries = structuredClone(template.entries);
-
-  return {
-    projectId: null as string | null,
-    projectType: type,
-    entries,
-    openTabs: [template.entryFile] as string[],
-    activePath: template.entryFile as string | null,
-    expanded: expandedDirs(entries),
-    saveStatus: {} as Record<string, SaveStatus>,
-  };
-};
 
 /* ---------------------------------- Autosave ---------------------------------- */
 
@@ -205,14 +209,14 @@ export const flushAll = () =>
 export const useWorkspace = create<Workspace>()(
   persist(
     (set, get) => ({
-      ...createTemplateState("js"),
+      ...createEmptyWorkspace(),
 
       // Load a fresh project template.
       loadProject: (type) => {
-        if (!PROJECT_TEMPLATES[type]) return false;
+        if (!isProjectType(type)) return false;
         if (Object.keys(get().saveStatus).length > 0) return false;
 
-        set(createTemplateState(type));
+        set(createEmptyWorkspace(type));
         return true;
       },
 
@@ -222,13 +226,13 @@ export const useWorkspace = create<Workspace>()(
         const dirty = sameProject ? Object.keys(get().saveStatus) : [];
 
         await flushAll();
-        // Never discard edits that failed to save.
+
         if (Object.keys(get().saveStatus).length > 0) return false;
 
         const state = get();
         const entries: Entries = { ...serverEntries };
 
-        // serverEntries may be older than what we just saved.
+        // Preserve pending changes from the same project.
         for (const path of dirty) {
           if (has(entries, path) && has(state.entries, path)) {
             entries[path] = state.entries[path];
@@ -236,7 +240,7 @@ export const useWorkspace = create<Workspace>()(
         }
 
         const openTabs = sameProject
-          ? state.openTabs.filter((p) => isFile(entries, p))
+          ? state.openTabs.filter((path) => isFile(entries, path))
           : [];
 
         set({
@@ -247,12 +251,13 @@ export const useWorkspace = create<Workspace>()(
           activePath:
             sameProject && state.activePath && isFile(entries, state.activePath)
               ? state.activePath
-              : (openTabs[0] ?? null),
+              : null,
           expanded: sameProject
-            ? state.expanded.filter((p) => isDir(entries, p))
-            : [],
+            ? state.expanded.filter((path) => isDir(entries, path))
+            : expandedDirs(entries),
           saveStatus: {},
         });
+
         return true;
       },
 
@@ -433,16 +438,25 @@ export const useWorkspace = create<Workspace>()(
     {
       name: "code-editor:workspace",
       storage: createJSONStorage(() => safeStorage),
-      version: 2,
+      version: 3,
 
       // Preserve old workspace data during migration.
       migrate: (persistedState) => {
         const state = persistedState as Partial<Workspace>;
 
+        let projectType = state.projectType;
+
+        // Convert IDs from the old frontend template system.
+        if (projectType === ("js" as ProjectType)) {
+          projectType = "javascript";
+        } else if (projectType === ("py" as ProjectType)) {
+          projectType = "python";
+        }
+
         return {
           ...state,
-          projectType: isProjectType(state.projectType)
-            ? state.projectType
+          projectType: isProjectType(projectType)
+            ? projectType
             : inferProjectType(state.entries ?? {}),
         } as Workspace;
       },

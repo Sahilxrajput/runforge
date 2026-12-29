@@ -1,13 +1,14 @@
 "use client";
 
 import {
+    Home,
     ChevronDown,
     Files,
     Loader2,
     PanelBottom,
     SquareTerminal,
 } from "lucide-react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
     Panel,
@@ -105,11 +106,17 @@ function WorkbenchContent() {
     const [loadError, setLoadError] = useState(false);
 
     const { projectId } = useParams<{ projectId: string }>();
+    const router = useRouter();
 
     // Project metadata
     const project = useProjects((state) =>
         state.projects.find((item) => item.id === projectId),
     );
+
+    const fetchProjectById = useProjects(
+        (state) => state.fetchProjectById,
+    );
+
 
     // Editor state
     const activePath = useWorkspace((state) => state.activePath);
@@ -254,10 +261,12 @@ function WorkbenchContent() {
                 throw new Error(error);
             }
 
+            const entries = toEntries(files);
+
             const ok = await openProject(
                 projectId,
                 project?.template ?? "javascript",
-                toEntries(files),
+                entries,
             );
 
             if (cancelled) return;
@@ -285,6 +294,12 @@ function WorkbenchContent() {
         clearFiles,
         openProject,
     ]);
+
+    useEffect(() => {
+        if (!projectId || project) return;
+
+        void fetchProjectById(projectId);
+    }, [projectId, project, fetchProjectById]);
 
     // Save pending changes when leaving the editor.
     useEffect(() => {
@@ -326,6 +341,11 @@ function WorkbenchContent() {
         },
     ];
 
+    const handleGoBack = async () => {
+        await flushAll();
+        router.push("/");
+    };
+
     if (loadError) {
         return (
             <div className="flex h-dvh items-center justify-center p-4">
@@ -363,13 +383,26 @@ function WorkbenchContent() {
                     currentWorkspaceStatus === "RUNNING") && (
                         <div
                             className={cn(
-                                "flex min-h-9 shrink-0 items-center justify-between border-b px-4 py-1.5 text-xs",
+                                "flex min-h-9 shrink-0 items-center justify-between border-b pl-2 pr-4 py-1.5 text-xs",
                                 currentWorkspaceError
                                     ? "border-destructive/30 bg-destructive/5 text-destructive"
                                     : "border-border bg-panel text-muted-foreground",
                             )}
                         >
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-3">
+                                <Button
+                                    variant="destructive"
+                                    size="icon-lg"
+                                    className="size-7"
+                                    onClick={handleGoBack}
+                                    aria-label="Back to projects"
+                                    title="Back to projects"
+                                >
+                                    <Home className="size-4" />
+                                </Button>
+
+                                <div className="h-4 w-px bg-border" />
+
                                 {currentWorkspaceInitializing && (
                                     <>
                                         <Loader2 className="size-3.5 animate-spin" />
@@ -410,8 +443,8 @@ function WorkbenchContent() {
                                     </Button>
                                 )}
 
-                                {terminalWorkspaceId  && (
-                                <RunControls onRun={() => setBottomTab("output")} />
+                                {terminalWorkspaceId && (
+                                    <RunControls onRun={() => setBottomTab("output")} />
                                 )}
                             </div>
                         </div>
@@ -466,9 +499,7 @@ function WorkbenchContent() {
                             onExpand={() => setSidebarOpen(true)}
                         >
                             <Explorer
-                                projectName={
-                                    project?.name ?? "Untitled Project"
-                                }
+                                projectName={project?.name ?? "Loading project..."}
                             />
                         </Panel>
 

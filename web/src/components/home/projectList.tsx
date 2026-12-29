@@ -3,12 +3,22 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Input } from "@/components/ui/input";
-import { type Project, templates } from "@/types";
+import type { Project } from "@/types";
+
+const TEMPLATE_NAMES: Record<string, string> = {
+    node: "Node.js",
+    javascript: "JavaScript",
+    python: "Python",
+    java: "Java",
+    cpp: "C++",
+    react: "React",
+};
 
 export function ProjectList({ projects }: { projects: Project[] }) {
     const [query, setQuery] = useState("");
-    const results = projects.filter((p) =>
-        p.name.toLowerCase().includes(query.trim().toLowerCase()),
+
+    const results = projects.filter((project) =>
+        project.name.toLowerCase().includes(query.trim().toLowerCase()),
     );
 
     return (
@@ -17,6 +27,7 @@ export function ProjectList({ projects }: { projects: Project[] }) {
                 <h2 id="your-projects" className="text-sm font-medium">
                     Your projects
                 </h2>
+
                 <Input
                     type="search"
                     value={query}
@@ -45,12 +56,15 @@ export function ProjectList({ projects }: { projects: Project[] }) {
                                     <span className="block truncate text-sm font-medium">
                                         {project.name}
                                     </span>
+
                                     <span className="mt-1 block text-xs text-muted-foreground">
-                                        {templates.find((t) => t.id === project.template)?.name}
+                                        {TEMPLATE_NAMES[project.template] ??
+                                            project.template}
                                     </span>
                                 </span>
+
                                 <span className="shrink-0 text-xs text-muted-foreground">
-                                    {project.updatedAt}
+                                    {new Date(project.updatedAt).toLocaleDateString()}
                                 </span>
                             </Link>
                         </li>

@@ -224,6 +224,7 @@ class FilesService {
         parentId: true,
         createdAt: true,
         updatedAt: true,
+        content: true,
       },
     });
   }

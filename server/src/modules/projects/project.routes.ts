@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../lib/prisma.js";
 import { authenticate } from "../../middleware/auth.middleware.js";
+import { PROJECT_TEMPLATES } from "./project.templates.js";
 
 const router = Router();
 
@@ -36,30 +37,71 @@ router.post("/", async (req, res, next) => {
     const data = createProjectSchema.parse(req.body);
     const ownerId = res.locals.user.id as string;
 
+    const template = PROJECT_TEMPLATES[data.template];
+
+    if (!template) {
+      throw new Error(`Unsupported project template: ${data.template}`);
+    }
+
+    const templateFiles = template.files;
+
     const baseSlug = createSlug(data.name);
     const slug = `${baseSlug}-${crypto.randomUUID().slice(0, 8)}`;
 
-    const project = await prisma.project.create({
-      data: {
-        name: data.name,
-        template: data.template,
-        visibility: data.visibility,
-        ...(data.description !== undefined
-          ? { description: data.description }
-          : {}),
-        slug,
-        ownerId,
-      },
-    });
+    const project = await prisma.$transaction(async (tx) => {
+      const newProject = await tx.project.create({
+        data: {
+          name: data.name,
+          template: data.template,
+          visibility: data.visibility,
+          ...(data.description !== undefined
+            ? { description: data.description }
+            : {}),
+          slug,
+          ownerId,
+        },
+      });
 
-    console.log("res: ", project);
+      const directoryMap = new Map<string, string>();
+
+      for (const file of templateFiles) {
+        const segments = file.path.split("/");
+        const name = segments[segments.length - 1] ?? file.path;
+
+        const parentPath = segments.slice(0, -1).join("/");
+        const parentId = parentPath ? directoryMap.get(parentPath) : undefined;
+
+        if (parentPath && !parentId) {
+          throw new Error(`Template directory missing: ${parentPath}`);
+        }
+
+        const createdFile = await tx.projectFile.create({
+          data: {
+            name,
+            path: file.path,
+            content: file.isDirectory ? null : file.content,
+            language: file.isDirectory ? null : file.language,
+            isDirectory: file.isDirectory ?? false,
+            projectId: newProject.id,
+            parentId: parentId ?? null,
+          },
+        });
+
+        if (file.isDirectory) {
+          directoryMap.set(file.path, createdFile.id);
+        }
+      }
+
+      return newProject;
+    });
 
     res.status(201).json({
       success: true,
+      message: "Project created successfully",
       data: project,
     });
   } catch (error) {
-    console.log("err: ", error);
+    console.error("Project creation error:", error);
     next(error);
   }
 });

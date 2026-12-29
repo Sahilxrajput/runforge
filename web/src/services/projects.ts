@@ -1,9 +1,9 @@
 import type { Project, ApiResponse, CreateProjectPayload } from "@/types";
 import API from "../lib/api";
 
-export const getProjectById = async (id: string) => {
-  const { data } = await API.get(`/projects/${id}`);
-  return data;
+export const getProjectById = async (id: string): Promise<Project> => {
+  const response = await API.get<ApiResponse<Project>>(`/projects/${id}`);
+  return response.data.data;
 };
 
 export const getProjects = async () => {
@@ -11,7 +11,7 @@ export const getProjects = async () => {
   return response.data.data;
 };
 
-export const createProject = async (payload: CreateProjectPayload) => {
+export const createProject = async (payload: CreateProjectPayload) : Promise<Project> => {
   const response = await API.post<ApiResponse<Project>>("/projects", payload);
   return response.data.data;
 };

@@ -1,30 +1,16 @@
-export interface ProjectResponse {
-  success: boolean;
-  message: string;
-  data: Project[];
-}
-
-export interface CreateProjectPayload {
-  name: string;
-  template: string;
-  visibility: "PRIVATE" | "PUBLIC";
-  description?: string;
-}
-
-export const templates = [
-  { id: "react", name: "React", entry: "App.jsx" },
-  { id: "cpp", name: "C++", entry: "main.cpp" },
-  { id: "java", name: "Java", entry: "Main.java" },
-  { id: "python", name: "Python", entry: "main.py" },
-  { id: "javascript", name: "JavaScript", entry: "index.js" },
-];
-
-export type Template = (typeof templates)[number];
+export type BackendTemplate =
+  | "node"
+  | "react"
+  | "python"
+  | "java"
+  | "javascript"
+  | "cpp";
 
 export interface Project {
   id: string;
   name: string;
-  template: Template["id"];
+  template: BackendTemplate;
+  entryFile: string;
   visibility: "PRIVATE" | "PUBLIC";
   description?: string;
   ownerId: string;
@@ -32,14 +18,21 @@ export interface Project {
   updatedAt: string;
 }
 
-export type ProjectTemplate = {
+export interface CreateProjectPayload {
   name: string;
-  description: string;
-  entryFile: string;
-  entries: Entries;
-};
+  template: BackendTemplate;
+  visibility: "PRIVATE" | "PUBLIC";
+  description?: string;
+}
 
+export type ProjectType =
+  | "node"
+  | "javascript"
+  | "python"
+  | "java"
+  | "cpp"
+  | "react";
 
 export type Entry = { type: "dir" } | { type: "file"; content: string };
+
 export type Entries = Record<string, Entry>;
-export type ProjectType = Template["id"];
