@@ -5,7 +5,7 @@ import Editor from "@monaco-editor/react";
 import { ChevronRight, X } from "lucide-react";
 import { useEffect } from "react";
 
-import { FileIcon } from "@/components/FileIcon";
+import { FileIcon } from "@/features/explorer/components/FileIcon";
 import { languageFor } from "@/lib/languages";
 import { monaco } from "@/lib/monaco";
 import { basename } from "@/lib/paths";

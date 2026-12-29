@@ -1,10 +1,6 @@
 "use client";
 
-import {
-    Files,
-    Loader2,
-    SquareTerminal,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -15,6 +11,7 @@ import {
 
 import "@/lib/monaco";
 
+import ActivityBar from "@/features/editor/components/ActivityBar";
 import EditorArea from "@/features/editor/components/EditorArea";
 import WorkbenchHeader from "@/features/editor/components/WorkbenchHeader";
 import WorkbenchBottomPanel from "@/features/editor/components/WorkbenchBottomPanel";
@@ -24,14 +21,12 @@ import WorkbenchResizeHandle from "@/features/editor/components/WorkbenchResizeH
 import { useWorkbenchProject } from "@/features/editor/hooks/useWorkbenchProject";
 import { useWorkbenchShortcuts } from "@/features/editor/hooks/useWorkbenchShortcuts";
 
-import Explorer from "@/components/Explorer";
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import Explorer from "@/features/explorer/components/Explorer";
+
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 import ExecutionProvider from "@/providers/ExecutionProvider";
 import WorkspaceSocketProvider from "@/providers/WorkspaceSocketProvider";
-
-import { cn } from "@/lib/utils";
 
 import { flushAll, useWorkspace } from "@/stores/workspace";
 import { useWorkspaceRuntime } from "@/stores/workspace-runtime";
@@ -65,7 +60,7 @@ function WorkbenchContent() {
     const { projectId } = useParams<{ projectId: string }>();
     const router = useRouter();
 
-    // Project loading, metadata fetching, and workspace initialization.
+    // Project loading and workspace initialization.
     const {
         project,
         loadedId,
@@ -106,7 +101,7 @@ function WorkbenchContent() {
         (state) => state.initialize
     );
 
-    // Only use runtime state belonging to the currently open project.
+    // Only use runtime state belonging to the current project.
     const isCurrentRuntime = runtimeProjectId === projectId;
 
     const currentWorkspace =
@@ -125,7 +120,7 @@ function WorkbenchContent() {
     const currentWorkspaceInitializing =
         isCurrentRuntime && workspaceInitializing;
 
-    // The terminal only receives an ID after successful startup.
+    // Terminal receives an ID only after successful startup.
     const terminalWorkspaceId =
         currentWorkspace && currentWorkspaceStatus === "RUNNING"
             ? currentWorkspace.id
@@ -177,22 +172,6 @@ function WorkbenchContent() {
         router.push("/");
     };
 
-    // Activity bar actions.
-    const activity = [
-        {
-            label: "Explorer (Ctrl+B)",
-            icon: Files,
-            on: sidebarOpen,
-            run: () => toggle(sidebar.current),
-        },
-        {
-            label: "Terminal (Ctrl+`)",
-            icon: SquareTerminal,
-            on: terminalOpen,
-            run: () => toggle(terminal.current),
-        },
-    ];
-
     // Project loading error.
     if (loadError) {
         return (
@@ -202,12 +181,13 @@ function WorkbenchContent() {
                         Could not open the project.
                     </p>
 
-                    <Button
-                        variant="outline"
+                    <button
+                        type="button"
+                        className="rounded-md border px-4 py-2 text-sm"
                         onClick={() => window.location.reload()}
                     >
                         Reload project
-                    </Button>
+                    </button>
                 </div>
             </div>
         );
@@ -244,31 +224,12 @@ function WorkbenchContent() {
 
                 <div className="flex min-h-0 flex-1">
                     {/* Activity bar */}
-                    <aside className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-border bg-panel py-2">
-                        {activity.map(({ label, icon: Icon, on, run }) => (
-                            <Tooltip
-                                key={label}
-                                label={label}
-                                side="right"
-                            >
-                                <Button
-                                    size="icon"
-                                    className={cn(
-                                        "size-9",
-                                        on && "text-foreground"
-                                    )}
-                                    aria-label={label}
-                                    aria-pressed={on}
-                                    onClick={run}
-                                >
-                                    <Icon
-                                        className="size-5"
-                                        strokeWidth={1.6}
-                                    />
-                                </Button>
-                            </Tooltip>
-                        ))}
-                    </aside>
+                    <ActivityBar
+                        sidebarOpen={sidebarOpen}
+                        terminalOpen={terminalOpen}
+                        onToggleSidebar={() => toggle(sidebar.current)}
+                        onToggleTerminal={() => toggle(terminal.current)}
+                    />
 
                     {/* Main panels */}
                     <PanelGroup
