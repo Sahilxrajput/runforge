@@ -7,43 +7,17 @@ import (
 	"os/signal"
 	"syscall"
 
-	"runforge/agent/internal/config"
-	"runforge/agent/internal/ws"
+	"runforge/agent/internal/app"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	cfg, err := config.Load()
-	if err != nil {
-		logger.Error("failed to load configuration", "error", err)
-		os.Exit(1)
-	}
-
-	ctx, stop := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
-	)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	logger.Info(
-		"starting RunForge Agent",
-		"workspaceId", cfg.WorkspaceID,
-		"runtime", cfg.Runtime,
-	)
-
-	client, err := ws.NewClient(cfg, logger)
-	if err != nil {
-		logger.Error("failed to initialize agent", "error", err)
+	if err := app.Run(ctx, logger); err != nil {
+		logger.Error("RunForge Agent exited with an error", "error", err)
 		os.Exit(1)
 	}
-	defer client.Close()
-
-	if err := client.Run(ctx); err != nil {
-		logger.Error("agent stopped unexpectedly", "error", err)
-		os.Exit(1)
-	}
-
-	logger.Info("RunForge Agent stopped")
 }

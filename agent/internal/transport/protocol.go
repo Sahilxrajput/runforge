@@ -1,4 +1,4 @@
-package ws
+package transport
 
 import (
 	"encoding/json"
@@ -38,7 +38,7 @@ const (
 	TypeTerminalExit    = "terminal.exit"
 	TypeTerminalError   = "terminal.error"
 
-	TypeExecutionInput = "execution.input"
+	TypeExecutionInput     = "execution.input"
 	TypeExecutionStart     = "execution.start"
 	TypeExecutionStarted   = "execution.started"
 	TypeExecutionOutput    = "execution.output"
@@ -146,8 +146,8 @@ type TerminalErrorPayload struct {
 }
 
 type ExecutionInputRequest struct {
-    ExecutionID string `json:"executionId"`
-    Data        string `json:"data"`
+	ExecutionID string `json:"executionId"`
+	Data        string `json:"data"`
 }
 
 type ExecutionStartRequest struct {

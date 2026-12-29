@@ -1,12 +1,12 @@
 //go:build !linux
 
-package process
+package terminal
 
-import (
-	"errors"
+import "errors"
+
+var ErrUnsupportedPlatform = errors.New(
+	"PTY terminals are supported only on Linux",
 )
-
-var ErrUnsupportedPlatform = errors.New("PTY terminals are supported only on Linux")
 
 type Event struct {
 	Type       string

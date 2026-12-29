@@ -1,4 +1,4 @@
-package ws
+package transport
 
 import (
 	"context"
@@ -11,9 +11,9 @@ import (
 
 	"runforge/agent/internal/config"
 	"runforge/agent/internal/execution"
-	"runforge/agent/internal/files"
-	"runforge/agent/internal/process"
+	"runforge/agent/internal/filesystem"
 	"runforge/agent/internal/security"
+	"runforge/agent/internal/terminal"
 
 	"github.com/gorilla/websocket"
 )
@@ -30,13 +30,11 @@ type Client struct {
 	logger  *slog.Logger
 	handler *Handler
 	dialer  *websocket.Dialer
-	files   *files.Service
 }
 
-func NewClient(cfg *config.Config, logger *slog.Logger) (*Client, error) {
-	fileService, err := files.NewService("/workspace")
-	if err != nil {
-		return nil, fmt.Errorf("initialize filesystem: %w", err)
+func NewClient(cfg *config.Config, logger *slog.Logger, fileService *filesystem.Service) (*Client, error) {
+	if fileService == nil {
+		return nil, fmt.Errorf("filesystem service is required")
 	}
 
 	return &Client{
@@ -46,12 +44,7 @@ func NewClient(cfg *config.Config, logger *slog.Logger) (*Client, error) {
 		dialer: &websocket.Dialer{
 			HandshakeTimeout: 10 * time.Second,
 		},
-		files: fileService,
 	}, nil
-}
-
-func (c *Client) Close() error {
-	return c.files.Close()
 }
 
 func (c *Client) Run(ctx context.Context) error {
@@ -139,7 +132,7 @@ func (c *Client) runConnection(ctx context.Context) error {
 
 	handler := c.handler
 
-	manager := process.NewManager("/workspace", func(event process.Event) error {
+	manager := terminal.NewManager("/workspace", func(event terminal.Event) error {
 		var (
 			message Message
 			err     error

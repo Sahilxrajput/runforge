@@ -1,6 +1,6 @@
 //go:build linux
 
-package process
+package terminal
 
 import (
 	"errors"
@@ -53,6 +53,10 @@ type Manager struct {
 }
 
 func NewManager(workspace string, emit func(Event) error) *Manager {
+	if emit == nil {
+		emit = func(Event) error { return nil }
+	}
+
 	return &Manager{
 		sessions:  make(map[string]*Session),
 		workspace: workspace,
@@ -60,10 +64,20 @@ func NewManager(workspace string, emit func(Event) error) *Manager {
 	}
 }
 
-func (m *Manager) Start(id string, cols, rows uint16) error {
+func normalizeID(id string) (string, error) {
 	id = strings.TrimSpace(id)
+
 	if id == "" || len(id) > 128 {
-		return errors.New("invalid terminal ID")
+		return "", errors.New("invalid terminal ID")
+	}
+
+	return id, nil
+}
+
+func (m *Manager) Start(id string, cols, rows uint16) error {
+	id, err := normalizeID(id)
+	if err != nil {
+		return err
 	}
 
 	if cols == 0 || rows == 0 {
@@ -71,14 +85,17 @@ func (m *Manager) Start(id string, cols, rows uint16) error {
 	}
 
 	m.mu.Lock()
+
 	if _, exists := m.sessions[id]; exists {
 		m.mu.Unlock()
 		return ErrTerminalExists
 	}
+
 	if len(m.sessions) >= maxTerminals {
 		m.mu.Unlock()
 		return ErrTooManyTerminals
 	}
+
 	m.mu.Unlock()
 
 	cmd := exec.Command("/bin/sh")
@@ -106,6 +123,7 @@ func (m *Manager) Start(id string, cols, rows uint16) error {
 		m.mu.Unlock()
 		_ = terminateProcess(cmd)
 		_ = ptmx.Close()
+		_, _ = cmd.Process.Wait()
 		return ErrTerminalExists
 	}
 
@@ -113,6 +131,7 @@ func (m *Manager) Start(id string, cols, rows uint16) error {
 		m.mu.Unlock()
 		_ = terminateProcess(cmd)
 		_ = ptmx.Close()
+		_, _ = cmd.Process.Wait()
 		return ErrTooManyTerminals
 	}
 
@@ -129,12 +148,14 @@ func (m *Manager) readOutput(session *Session) {
 
 	for {
 		n, err := session.ptmx.Read(buffer)
+
 		if n > 0 {
 			event := Event{
 				Type:       "terminal.output",
 				TerminalID: session.id,
 				Data:       string(buffer[:n]),
 			}
+
 			if emitErr := m.emit(event); emitErr != nil {
 				_ = terminateProcess(session.cmd)
 				break
@@ -142,18 +163,25 @@ func (m *Manager) readOutput(session *Session) {
 		}
 
 		if err != nil {
-			if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
-				// PTYs can return EIO when the shell exits. That is normal.
+			// EIO is normal when a PTY's shell exits.
+			if !errors.Is(err, io.EOF) &&
+				!errors.Is(err, os.ErrClosed) &&
+				!errors.Is(err, syscall.EIO) {
+				// The process exit is handled below.
 			}
+
 			break
 		}
 	}
 
-	err := session.cmd.Wait()
+	waitErr := session.cmd.Wait()
+
 	exitCode := 0
-	if err != nil {
+
+	if waitErr != nil {
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+
+		if errors.As(waitErr, &exitErr) {
 			exitCode = exitErr.ExitCode()
 		} else {
 			exitCode = -1
@@ -194,6 +222,7 @@ func (m *Manager) Input(id, data string) error {
 	if _, err := io.WriteString(session.ptmx, data); err != nil {
 		return fmt.Errorf("write terminal input: %w", err)
 	}
+
 	return nil
 }
 
@@ -214,10 +243,14 @@ func (m *Manager) Resize(id string, cols, rows uint16) error {
 		return ErrTerminalNotFound
 	}
 
-	return pty.Setsize(session.ptmx, &pty.Winsize{
+	if err := pty.Setsize(session.ptmx, &pty.Winsize{
 		Cols: cols,
 		Rows: rows,
-	})
+	}); err != nil {
+		return fmt.Errorf("resize terminal: %w", err)
+	}
+
+	return nil
 }
 
 func (m *Manager) Stop(id string) error {
@@ -226,24 +259,18 @@ func (m *Manager) Stop(id string) error {
 		return err
 	}
 
-	_ = terminateProcess(session.cmd)
-
-	select {
-	case <-session.done:
-		return nil
-	case <-time.After(stopTimeout):
-		_ = syscall.Kill(-session.cmd.Process.Pid, syscall.SIGKILL)
-		_ = session.ptmx.Close()
-		return nil
-	}
+	return stopSession(session)
 }
 
 func (m *Manager) StopAll() {
 	m.mu.RLock()
+
 	sessions := make([]*Session, 0, len(m.sessions))
+
 	for _, session := range m.sessions {
 		sessions = append(sessions, session)
 	}
+
 	m.mu.RUnlock()
 
 	for _, session := range sessions {
@@ -251,16 +278,54 @@ func (m *Manager) StopAll() {
 	}
 
 	for _, session := range sessions {
-		select {
-		case <-session.done:
-		case <-time.After(stopTimeout):
-			_ = syscall.Kill(-session.cmd.Process.Pid, syscall.SIGKILL)
-			_ = session.ptmx.Close()
+		_ = stopSession(session)
+	}
+}
+
+func stopSession(session *Session) error {
+	if session == nil {
+		return nil
+	}
+
+	select {
+	case <-session.done:
+		return nil
+	default:
+	}
+
+	if err := terminateProcess(session.cmd); err != nil {
+		return fmt.Errorf("terminate terminal: %w", err)
+	}
+
+	timer := time.NewTimer(stopTimeout)
+	defer timer.Stop()
+
+	select {
+	case <-session.done:
+		return nil
+
+	case <-timer.C:
+		if err := killProcess(session.cmd); err != nil {
+			return fmt.Errorf("force kill terminal: %w", err)
 		}
+	}
+
+	select {
+	case <-session.done:
+		return nil
+
+	case <-time.After(stopTimeout):
+		_ = session.ptmx.Close()
+		return fmt.Errorf("terminal did not exit after forced termination")
 	}
 }
 
 func (m *Manager) get(id string) (*Session, error) {
+	id, err := normalizeID(id)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	session, exists := m.sessions[id]
 	m.mu.RUnlock()
@@ -268,16 +333,34 @@ func (m *Manager) get(id string) (*Session, error) {
 	if !exists {
 		return nil, ErrTerminalNotFound
 	}
+
 	return session, nil
 }
 
 func terminateProcess(cmd *exec.Cmd) error {
-	if cmd.Process == nil {
+	if cmd == nil || cmd.Process == nil {
 		return nil
 	}
+
 	err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+
 	if errors.Is(err, syscall.ESRCH) {
 		return nil
 	}
+
+	return err
+}
+
+func killProcess(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+
+	err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+
 	return err
 }
