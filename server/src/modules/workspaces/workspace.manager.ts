@@ -2,11 +2,11 @@ import { PrismaClient } from "../../generated/prisma/client.js";
 import {
   dockerService,
   type RuntimeType,
-} from "../../services/docker/docker.service.js";
+} from "../../infrastructure/docker/docker.service.js";
 import type {
   AgentGateway,
   AgentFileResult,
-} from "../../websocket/agent.gateway.js";
+} from "./gateways/agent.gateway.js";
 
 const SUPPORTED_RUNTIMES = new Set<RuntimeType>([
   "node",

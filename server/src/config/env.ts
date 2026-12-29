@@ -45,6 +45,6 @@ export const env = {
   ...parsed,
 
   WORKSPACE_ROOT: path.resolve(
-    parsed.WORKSPACE_ROOT || path.join(os.homedir(), "codeforge/workspaces"),
+    parsed.WORKSPACE_ROOT || path.join(os.homedir(), "runforge/workspaces"),
   ),
 };

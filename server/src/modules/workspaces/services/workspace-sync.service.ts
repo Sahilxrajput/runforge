@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 const ROOT = path.resolve(
-  process.env.WORKSPACE_ROOT || path.join(os.homedir(), "codeforge/workspaces"),
+  process.env.WORKSPACE_ROOT || path.join(os.homedir(), "runforge/workspaces"),
 );
 
 async function resolve(projectId: string, filePath: string) {

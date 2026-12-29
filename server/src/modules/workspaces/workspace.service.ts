@@ -1,6 +1,6 @@
 import { PrismaClient } from "../../generated/prisma/client.js";
 import WorkspaceManager from "./workspace.manager.js";
-import type { RuntimeType } from "../../services/docker/docker.service.js";
+import type { RuntimeType } from "../../infrastructure/docker/docker.service.js";
 
 const TEMPLATE_RUNTIME_MAP: Record<string, RuntimeType> = {
   javascript: "node",

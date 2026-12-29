@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { fromNodeHeaders } from "better-auth/node";
 
 import { authService } from "./auth.service.js";
-import { authRepository } from "./auth-repository.js";
+import { authRepository } from "./auth.repository.js";
 
 export const authController = {
   async register(req: Request, res: Response, next: NextFunction) {

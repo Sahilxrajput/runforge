@@ -2,7 +2,7 @@ import { PrismaClient } from "../../generated/prisma/client.js";
 import type {
   AgentGateway,
   ExecutionAgentEvent,
-} from "../../websocket/agent.gateway.js";
+} from "../workspaces/gateways/agent.gateway.js";
 import { posix } from "node:path";
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;

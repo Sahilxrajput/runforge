@@ -1,8 +1,8 @@
 import { Router } from "express";
 import WorkspaceController from "./workspace.controller.js";
 import WorkspaceService from "./workspace.service.js";
-import ExecutionController from "./execution.controller.js";
-import ExecutionService from "./execution.service.js";
+import ExecutionController from "../execution/execution.controller.js";
+import ExecutionService from "../execution/execution.service.js";
 
 export function createWorkspaceRoutes(
   workspaceService: WorkspaceService,

@@ -10,15 +10,6 @@ export interface ProjectTemplate {
   files: TemplateFile[];
 }
 
-export type ProjectTemplateId =
-  | "node"
-  | "react"
-  | "python"
-  | "java"
-  | "javascript"
-  | "cpp";
-
-
 export const PROJECT_TEMPLATES: Record<string, ProjectTemplate> = {
   node: {
     entryFile: "src/index.js",

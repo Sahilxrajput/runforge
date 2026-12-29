@@ -6,12 +6,12 @@ import { createApp } from "./app.js";
 import { prisma } from "./lib/prisma.js";
 import { env } from "./config/env.js";
 
-import { storage } from "./services/storage.service.js";
+import { storage } from "./infrastructure/storage/storage.service.js";
 import { checkDockerConnection } from "./config/docker.js";
-import { dockerService } from "./services/docker/docker.service.js";
-import { TerminalGateway } from "./modules/workspaces/terminal.gateway.js";
-import { AgentGateway } from "./websocket/agent.gateway.js";
-import ExecutionService from "./modules/workspaces/execution.service.js";
+import { dockerService } from "./infrastructure/docker/docker.service.js";
+import { TerminalGateway } from "./modules/workspaces/gateways/terminal.gateway.js";
+import { AgentGateway } from "./modules/workspaces/gateways/agent.gateway.js";
+import ExecutionService from "./modules/execution/execution.service.js";
 
 import WorkspaceManager from "./modules/workspaces/workspace.manager.js";
 import WorkspaceService from "./modules/workspaces/workspace.service.js";

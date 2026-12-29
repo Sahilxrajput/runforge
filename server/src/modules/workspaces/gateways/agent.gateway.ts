@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server } from "node:http";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
-import type { PrismaClient } from "../generated/prisma/client.js";
+import type { PrismaClient } from "../../../generated/prisma/client.js";
 
 const AGENT_WS_PATH = "/ws/agent";
 const PROTOCOL_VERSION = "1.0";

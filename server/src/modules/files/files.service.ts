@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import type { PrismaClient } from "../../generated/prisma/client.js";
-import type { AgentGateway, AgentFileResult } from "../../websocket/agent.gateway.js";
+import type { AgentGateway, AgentFileResult } from "../workspaces/gateways/agent.gateway.js";
 
 import type {
   CreateFileInput,

@@ -1,9 +1,9 @@
 import type { Server as HttpServer } from "node:http";
 import { Server as SocketIOServer, type Socket } from "socket.io";
 import { fromNodeHeaders } from "better-auth/node";
-import { auth } from "../../lib/auth.js";
-import type { PrismaClient } from "../../generated/prisma/client.js";
-import type { AgentGateway } from "../../websocket/agent.gateway.js";
+import { auth } from "../../../lib/auth.js";
+import type { PrismaClient } from "../../../generated/prisma/client.js";
+import type { AgentGateway } from "./agent.gateway.js";
 
 interface TerminalPayload {
   workspaceId: string;
