@@ -1,552 +1,357 @@
-# CodePlatform Server
+# RunForge Server
 
-Backend for an online code platform (a Replit-style IDE). Users create projects, edit files, and run code in an isolated sandbox through a live terminal in the browser.
+The RunForge server is the backend API and orchestration layer for the browser-based development environment. It manages authentication, projects, workspace lifecycle, file operations, code execution, and communication with the Go agent running inside each Docker workspace.
 
-- **Server** (`server/`): TypeScript + Fastify. Handles login, projects, files, sandbox lifecycle, and the terminal WebSocket.
-- **Agent** (`agent/`): Go program that runs inside every sandbox. Opens the pseudo terminal (PTY) and handles file operations.
-- **Runtimes** (`runtimes/`): Docker images for each language.
+> **Status:** Active development. Refer to the current source code and `package.json` for implemented routes, scripts, and configuration. This document describes the current architecture and avoids treating planned features as implemented.
 
-> Status: in development. Routes and commands marked *planned* are not built yet.
+## Responsibilities
 
----
-
-## Table of contents
-
-1. [Architecture](#architecture)
-2. [How a terminal session works](#how-a-terminal-session-works)
-3. [Tech stack](#tech-stack)
-4. [Folder structure](#folder-structure)
-5. [Code layers](#code-layers)
-6. [Where data is stored](#where-data-is-stored)
-7. [API routes](#api-routes)
-8. [Security rules](#security-rules)
-9. [Getting started](#getting-started)
-10. [Environment variables](#environment-variables)
-11. [Backups](#backups)
-12. [Build order](#build-order)
-
----
+- Authenticate users and protect application resources.
+- Create and manage projects and their template files.
+- Persist project and workspace metadata in PostgreSQL through Prisma.
+- Create, start, stop, and inspect Docker workspace containers.
+- Preserve project files in persistent workspace volumes.
+- Coordinate file operations and code execution through the workspace agent.
+- Maintain the backend-to-agent WebSocket connection.
+- Expose APIs consumed by the `web/` application.
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-    Browser["Browser<br/>React + Monaco + xterm.js"]
-    Caddy["Caddy<br/>HTTPS proxy, *.run.yourdomain.com"]
+    Web["RunForge Web IDE"]
+    App["Express application"]
+    Auth["Better Auth"]
+    Modules["Feature modules<br/>Projects / Files / Workspaces / Executions"]
+    Infra["Infrastructure services<br/>Docker / Database / Redis / Logging"]
+    PG[("PostgreSQL")]
+    Redis[("Redis")]
+    Docker["Docker Engine"]
+    Workspace["Workspace container"]
+    Agent["Go Agent"]
+    Volume[("Persistent workspace volume")]
 
-    subgraph Server["Server (TypeScript + Fastify)"]
-        Auth["Auth<br/>login + JWT"]
-        Projects["Projects API"]
-        Files["Files<br/>tree, read, save"]
-        WM["Workspace Manager"]
-        TG["Terminal Gateway"]
-        PP["Preview Proxy"]
-        RL["Rate limiter + quota"]
-    end
-
-    PG[("PostgreSQL<br/>users, projects")]
-    RD[("Redis<br/>sessions, limits")]
-    Disk[("Disk<br/>/data/workspaces")]
-
-    subgraph Worker["Worker: Docker + gVisor"]
-        Box["Safe Box (one per project)<br/>Go Agent + PTY + user program"]
-    end
-
-    Browser -->|"HTTPS + WebSocket"| Caddy
-    Caddy --> Server
-    Server --> PG
-    Server --> RD
-    WM -->|"Docker API (start/stop)"| Box
-    TG <-->|"WebSocket (terminal)"| Box
-    PP -->|"HTTP to box port"| Box
-    Files -->|"read and write files"| Disk
-    Disk -.->|"mounted at /workspace"| Box
-
-    classDef client fill:#a5d8ff,stroke:#4a9eed,color:#000
-    classDef store fill:#c3fae8,stroke:#06b6d4,color:#000
-    classDef sandbox fill:#b2f2bb,stroke:#22c55e,color:#000
-    class Browser client
-    class PG,RD,Disk store
-    class Box sandbox
+    Web <-->|"HTTP + WebSocket"| App
+    App --> Auth
+    App --> Modules
+    Modules --> Infra
+    Infra --> PG
+    Infra --> Redis
+    Infra -->|"Docker API"| Docker
+    Docker --> Workspace
+    Workspace --> Agent
+    Workspace --- Volume
+    App <-->|"Agent WebSocket"| Agent
 ```
 
-### Components
+### Request and workspace flow
 
-| Component | Job |
+1. The user signs in through the authentication system.
+2. The web application sends an authenticated request to the server.
+3. The server validates the request and checks project ownership where required.
+4. For workspace operations, the server uses Docker to create or start the project's container and attach its persistent volume.
+5. The Go agent inside the container connects to the backend agent WebSocket endpoint and registers the workspace.
+6. File operations, terminal traffic, and execution requests are routed through the appropriate backend services and agent handlers.
+7. When a workspace stops, its container can be restarted later while the persistent project volume remains available.
+
+## Technology stack
+
+| Area | Technology |
 |---|---|
-| **Auth** | Login and a token (JWT) that proves who the user is. |
-| **Projects API** | Create, list, rename, and delete projects. Stores records in PostgreSQL. |
-| **Files** | Reads the folder tree, opens and saves files. Always checks paths. |
-| **Workspace Manager** | Starts and stops Safe Boxes through the Docker API. Stops idle ones. |
-| **Terminal Gateway** | Connects the browser WebSocket to the Agent inside the right Safe Box. |
-| **Preview Proxy** | Sends `<project-id>.run.yourdomain.com` to the web app running in a box. |
-| **Rate limiter + quota** | Stops one user from using too much CPU, memory, or disk. |
-| **Safe Box** | A locked container where user code runs. The Server never runs user code itself. |
-| **Agent (Go)** | Runs inside each Safe Box. Opens the PTY, streams output, handles files. |
+| Runtime | Node.js |
+| Language | TypeScript |
+| HTTP framework | Express |
+| ORM and database client | Prisma 7 with `@prisma/adapter-pg` |
+| Database | PostgreSQL |
+| Authentication | Better Auth |
+| Cache and job infrastructure | Redis, BullMQ |
+| Container API | Dockerode |
+| Logging | Pino |
+| Agent transport | WebSocket |
+| Validation | Zod |
 
----
+## Source layout
 
-## How a terminal session works
+The server uses feature modules for application behavior and infrastructure services for external systems. The exact file list can evolve; use the repository tree as the definitive inventory.
 
-1. The user logs in and opens a project.
-2. The browser asks the Server to start the project (`POST /projects/:id/start`).
-3. The Workspace Manager checks that the user owns the project, then starts a Safe Box with the project folder mounted at `/workspace`.
-4. The browser opens a WebSocket to `/projects/:id/terminal`.
-5. The Terminal Gateway connects that socket to the Agent in the Safe Box.
-6. Every key the user types travels through the WebSocket to the PTY. Output from the program travels back the same way, live.
-7. When the user is idle, the Workspace Manager stops the Safe Box. The project folder stays on disk.
-
-A **PTY (pseudo terminal)** is a fake keyboard and screen that the operating system gives to a program, so Ctrl+C, colors, and input prompts work like a real terminal.
-
----
-
-## Tech stack
-
-| Layer | Technology |
-|---|---|
-| Frontend | TypeScript, React, Monaco, xterm.js |
-| Server | TypeScript, Node.js, Fastify, `ws` (WebSockets), `dockerode` |
-| Agent | Go, `creack/pty`, `gorilla/websocket` |
-| Database | PostgreSQL (accounts, projects) |
-| Cache | Redis (sessions, rate limits, running-box state) |
-| Isolation | Docker with gVisor (`runsc`) |
-| Proxy | Caddy (HTTPS and wildcard routing) |
-| Backups | `tar` + cron, later `rclone` to Backblaze B2 or Cloudflare R2 |
-
----
-
-## Folder structure
-
-```
-RunForge/
-│
-├── server/                              # Express + TypeScript API
-│   ├── src/
-│   │   ├── index.ts                     # Entry point, starts HTTP server
-│   │   ├── app.ts                       # Express app, middleware and routes
-│   │   │
-│   │   ├── config/                      # Application configuration
-│   │   │   ├── env.ts                   # Environment variables and validation
-│   │   │   ├── database.ts              # PostgreSQL connection pool
-│   │   │   ├── redis.ts                 # Redis connection
-│   │   │   ├── docker.ts                # Dockerode client initialization
-│   │   │   └── logger.ts                # Pino logger configuration
-│   │   │
-│   │   ├── generated/                   
-│   │   │   └── prisma/                  # Generated Prisma Client
-│   │   │       ├──  schema.prisma       
-│   │   │       └── migrations       
-│   │   │
-│   │   ├── middleware/                  # Express middleware
-│   │   │   ├── auth.middleware.ts       # JWT authentication
-│   │   │   ├── error.middleware.ts      # Global error handler
-│   │   │   ├── rate-limit.middleware.ts # Request rate limiting
-│   │   │   ├── validate.middleware.ts   # Request validation
-│   │   │   └── not-found.middleware.ts  # 404 handler
-│   │   │
-│   │   ├── modules/                     # Feature-based modules
-│   │   │   │
-│   │   │   ├── auth/
-│   │   │   │   ├── auth.routes.ts       # Register, login, logout
-│   │   │   │   ├── auth.controller.ts   # HTTP request handling
-│   │   │   │   ├── auth.service.ts      # Password and JWT logic
-│   │   │   │   ├── auth.repository.ts   # User database queries
-│   │   │   │   └── auth.schema.ts       # Zod validation schemas
-│   │   │   │
-│   │   │   ├── users/
-│   │   │   │   ├── users.routes.ts      # User profile endpoints
-│   │   │   │   ├── users.controller.ts  # Request handling
-│   │   │   │   ├── users.service.ts     # User business logic
-│   │   │   │   └── users.repository.ts  # User database queries
-│   │   │   │
-│   │   │   ├── projects/
-│   │   │   │   ├── projects.routes.ts   # GET/POST/DELETE projects
-│   │   │   │   ├── projects.controller.ts
-│   │   │   │   ├── projects.service.ts  # Ownership, quota and rules
-│   │   │   │   ├── projects.repository.ts
-│   │   │   │   └── projects.schema.ts
-│   │   │   │
-│   │   │   ├── files/
-│   │   │   │   ├── files.routes.ts      # Read, write, list files
-│   │   │   │   ├── files.controller.ts
-│   │   │   │   ├── files.service.ts     # Safe file operations
-│   │   │   │   └── files.schema.ts
-│   │   │   │
-│   │   │   ├── workspaces/
-│   │   │   │   ├── workspace.routes.ts  # Start, stop, restart workspace
-│   │   │   │   ├── workspace.controller.ts
-│   │   │   │   ├── workspace.service.ts # Workspace business logic
-│   │   │   │   ├── workspace.manager.ts # Container lifecycle management
-│   │   │   │   ├── workspace.repository.ts
-│   │   │   │   ├── workspace.schema.ts
-│   │   │   │   └── idle-reaper.ts       # Stops inactive containers
-│   │   │   │
-│   │   │   ├── terminal/
-│   │   │   │   ├── terminal.gateway.ts  # Browser <-> Agent WebSocket
-│   │   │   │   ├── terminal.service.ts  # Terminal session management
-│   │   │   │   └── terminal.schema.ts
-│   │   │   │
-│   │   │   ├── preview/
-│   │   │   │   ├── preview.routes.ts    # Preview management endpoints
-│   │   │   │   ├── preview.service.ts   # Preview lifecycle
-│   │   │   │   └── preview.proxy.ts     # Routes traffic to containers
-│   │   │   │
-│   │   │   └── templates/
-│   │   │       ├── templates.routes.ts  # Available project templates
-│   │   │       ├── templates.service.ts
-│   │   │       └── templates.schema.ts
-│   │   │
-│   │   ├── services/                    # Infrastructure services
-│   │   │   ├── docker.service.ts        # Docker operations
-│   │   │   ├── container.service.ts     # Container creation and cleanup
-│   │   │   ├── github.service.ts        # GitHub integration
-│   │   │   └── storage.service.ts       # Workspace storage management
-│   │   │
-│   │   ├── websocket/                   # WebSocket infrastructure
-│   │   │   ├── websocket.server.ts      # WebSocket server initialization
-│   │   │   ├── websocket.auth.ts        # WebSocket authentication
-│   │   │   └── websocket.manager.ts     # Connection/session management
-│   │   │
-│   │   ├── jobs/                        # Background job definitions
-│   │   │   ├── backup.job.ts            # Nightly project backups
-│   │   │   ├── archive-idle.job.ts      # Archive inactive projects
-│   │   │   └── cleanup.job.ts           # Remove expired resources
-│   │   │
-│   │   ├── workers/                     # Background job processors
-│   │   │   ├── index.ts                 # Worker process entry point
-│   │   │   ├── backup.worker.ts
-│   │   │   ├── archive.worker.ts
-│   │   │   └── cleanup.worker.ts
-│   │   │
-│   │   ├── queues/                      # BullMQ queues
-│   │   │   ├── connection.ts            # Redis/BullMQ connection
-│   │   │   ├── backup.queue.ts
-│   │   │   ├── archive.queue.ts
-│   │   │   └── cleanup.queue.ts
-│   │   │
-│   │   ├── db/
-│   │   │   ├── migrations/              # Numbered SQL migrations
-│   │   │   │   ├── 001_users.sql
-│   │   │   │   ├── 002_projects.sql
-│   │   │   │   ├── 003_workspaces.sql
-│   │   │   │   └── 004_sessions.sql
-│   │   │   └── seeds/                   # Initial database data
-│   │   │
-│   │   ├── lib/                         # Shared utilities
-│   │   │   ├── paths.ts                 # safeJoin, workspace paths
-│   │   │   ├── errors.ts                # Custom application errors
-│   │   │   ├── crypto.ts                # Token and crypto utilities
-│   │   │   ├── constants.ts             # Application constants
-│   │   │   └── async-handler.ts         # Async Express handler wrapper
-│   │   │
-│   │   └── types/                       # Shared backend types
-│   │       ├── express.d.ts             # Express Request augmentation
-│   │       ├── auth.types.ts
-│   │       ├── project.types.ts
-│   │       └── workspace.types.ts
-│   │
-│   ├── tests/
-│   │   ├── unit/
-│   │   ├── integration/
-│   │   └── e2e/
-│   │
-│   ├── .env.example
-│   ├── Dockerfile
-│   ├── package.json
-│   └── tsconfig.json
-│
-│
-├── agent/                               # Go Agent inside every Safe Box
-│   ├── cmd/
-│   │   └── agent/
-│   │       └── main.go                  # Agent entry point
-│   │
-│   ├── internal/
-│   │   ├── ws/
-│   │   │   ├── client.go                # Connects to backend gateway
-│   │   │   ├── handler.go               # WebSocket message handling
-│   │   │   └── protocol.go              # Message definitions
-│   │   │
-│   │   ├── pty/
-│   │   │   ├── terminal.go              # PTY creation and management
-│   │   │   └── resize.go                # Terminal resizing
-│   │   │
+```text
+server/
+├── src/
+│   ├── app.ts
+│   ├── index.ts
+│   ├── config/
+│   ├── generated/
+│   │   └── prisma/
+│   ├── infrastructure/
+│   │   └── docker/
+│   ├── lib/
+│   ├── middleware/
+│   ├── modules/
+│   │   ├── auth/
+│   │   ├── executions/
 │   │   ├── files/
-│   │   │   ├── reader.go                # Read files
-│   │   │   ├── writer.go                # Write files
-│   │   │   └── tree.go                  # Generate file tree
-│   │   │
-│   │   ├── executor/
-│   │   │   ├── executor.go              # Execute commands
-│   │   │   └── process.go               # Process lifecycle management
-│   │   │
-│   │   ├── config/
-│   │   │   └── config.go                # Agent configuration
-│   │   │
-│   │   └── security/
-│   │       ├── auth.go                  # Agent authentication
-│   │       └── limits.go                # Resource and command limits
-│   │
-│   ├── pkg/
-│   │   └── protocol/                    # Shared message protocol
-│   │
-│   ├── go.mod
-│   └── go.sum
-│
-│
-├── runtimes/                            # Safe Box Docker images
-│   ├── base/
-│   │   ├── Dockerfile                   # Common base image
-│   │   └── entrypoint.sh
-│   │
-│   ├── node/
-│   │   └── Dockerfile                   # Node.js runtime
-│   │
-│   ├── python/
-│   │   └── Dockerfile                   # Python runtime
-│   │
-│   ├── java/
-│   │   └── Dockerfile                   # Java runtime
-│   │
-│   └── react/
-│       └── Dockerfile                   # React development runtime
-│
-│
-├── frontend/                            # Browser IDE
-│   ├── src/
-│   │   ├── components/
-│   │   ├── features/
-│   │   │   ├── editor/
-│   │   │   ├── terminal/
-│   │   │   ├── explorer/
-│   │   │   └── preview/
-│   │   ├── hooks/
-│   │   ├── services/
-│   │   ├── stores/
-│   │   └── types/
-│   ├── package.json
-│   └── tsconfig.json
-│
-│
-├── deploy/                              # Infrastructure and deployment
-│   ├── docker-compose.yml
-│   ├── Caddyfile                        # HTTPS and wildcard routing
-│   ├── nginx/                           # Optional alternative proxy config
-│   ├── scripts/
-│   │   ├── backup.sh
-│   │   ├── restore.sh
-│   │   └── setup.sh
-│   └── monitoring/
-│       └── prometheus.yml
-│
-│
-├── shared/                              # Shared contracts and schemas
-│   ├── protocol/
-│   │   └── websocket.messages.ts
-│   └── types/
-│
-├── docs/                                # Architecture and documentation
-│   ├── architecture.md
-│   ├── api.md
-│   ├── websocket-protocol.md
-│   ├── agent.md
-│   └── security.md
-│
+│   │   ├── projects/
+│   │   ├── templates/
+│   │   └── workspaces/
+│   ├── types/
+│   └── ...
+├── prisma/
 ├── .env.example
-├── .gitignore
-└── README.md
+├── package.json
+└── tsconfig.json
 ```
 
-User project files are **not** stored in this repository. They live in `WORKSPACES_DIR` (default `/data/workspaces/`).
+### Architectural responsibilities
 
----
-
-## Code layers
-
-Every module in `server/src/modules/` uses the same three layers:
-
-| Layer | File | Rule |
-|---|---|---|
-| Routes | `*.routes.ts` | Handles HTTP or WebSocket only. Validates input, then calls the service. |
-| Service | `*.service.ts` | Holds the rules, such as "only the owner can open this project". |
-| Repository | `*.repository.ts` | The only place that talks to PostgreSQL. |
-
-This keeps files small and lets you test the rules without a real database.
-
----
-
-## Where data is stored
-
-| Data | Location |
+| Area | Responsibility |
 |---|---|
-| Project files and folders | Disk: `/data/workspaces/<userId>/<projectId>/` |
-| Users, projects, quotas | PostgreSQL |
-| Sessions, rate-limit counters, running boxes | Redis |
-| Backups | A second disk or machine, later cloud storage |
+| `app.ts` | Creates and configures the Express application. |
+| `index.ts` | Server entry point and startup. |
+| `config/` | Validated environment and infrastructure configuration. |
+| `middleware/` | Request authentication, validation, error handling, and other cross-cutting HTTP behavior. |
+| `modules/` | Feature-level routes, controllers, services, repositories, and schemas. |
+| `infrastructure/` | Integrations with systems such as Docker. |
+| `lib/` | Shared helpers, constants, and application utilities. |
+| `types/` | Shared backend TypeScript types. |
+| `generated/prisma/` | Generated Prisma Client output. Do not edit generated client files manually. |
 
-- The **filesystem is the source of truth** for the file tree. The database does not store file contents or the tree, only project records (owner, name, folder path).
-- Folder paths are built from **IDs**, never from names a user types.
-- Docker mounts only one project folder into a Safe Box, never the whole workspaces directory.
-- Files created in the terminal (`mkdir`, `touch`) appear in the file tree automatically, because the tree is read from disk.
-- When a user logs out, nothing is deleted. The folder stays and is read again at the next login.
+## Feature modules
 
----
+### Authentication
 
-## API routes
+Authentication is provided through Better Auth. Protected application operations must use the configured authentication integration and derive the acting user from the authenticated request rather than trusting a user ID supplied by the client.
 
-*Planned. All routes except login and register require a valid token.*
+### Projects and templates
 
-| Route | Purpose |
+The project module manages project records and ownership. The templates module defines the supported project types and their initial files.
+
+Project creation should persist template files through the backend/workspace storage flow. The editor should load the saved project files rather than relying on a second, client-only copy of template contents.
+
+Current project types and runtime mapping:
+
+| Project type | Runtime |
 |---|---|
-| `POST /auth/register` | Create an account |
-| `POST /auth/login` | Log in and receive a token |
-| `GET /projects` | List the user's projects |
-| `POST /projects` | Create a project |
-| `POST /projects/:id/start` | Start the Safe Box for a project |
-| `POST /projects/:id/stop` | Stop it |
-| `GET /projects/:id/files` | Get the file tree (nested JSON) |
-| `GET /projects/:id/files/content?path=` | Read one file |
-| `PUT /projects/:id/files/content?path=` | Save one file |
-| `WS /projects/:id/terminal` | Live terminal connection |
+| `node` | Node |
+| `javascript` | Node |
+| `python` | Python |
+| `java` | Java |
+| `cpp` | C++ |
+| `react` | React |
 
-Example file-tree response:
+### Files
 
-```json
-[
-  { "name": "src", "path": "src", "type": "dir", "children": [
-      { "name": "main.py", "path": "src/main.py", "type": "file" }
-  ]},
-  { "name": "README.md", "path": "README.md", "type": "file" }
-]
+The files module coordinates project file operations. File paths must be resolved within the relevant project workspace and validated to prevent traversal outside the project root.
+
+Project files are stored in persistent workspace storage, not in the generated Prisma Client directory or in the server source tree.
+
+### Workspaces
+
+The workspace module manages the lifecycle of Docker containers associated with projects. A workspace can be stopped and later started again without deleting its project data.
+
+The backend's runtime configuration maps project types to the corresponding Docker image. Workspace containers use persistent volumes so that recreating a container does not inherently recreate or erase the project.
+
+### Executions
+
+The execution module coordinates running a project's entry file inside its workspace. Execution lifecycle and output are reported to the web application. Interactive terminal sessions are a separate capability and should not be conflated with one-shot or managed code execution.
+
+### Agent communication
+
+The server exposes the agent WebSocket endpoint used by Go agents inside workspace containers. The agent authenticates with the configured shared secret, registers its workspace, and exchanges messages for supported operations.
+
+The agent is responsible for workspace-side operations. The API server should not execute arbitrary user programs directly on the host.
+
+## Workspace and agent lifecycle
+
+```mermaid
+sequenceDiagram
+    participant UI as Web IDE
+    participant API as RunForge Server
+    participant Docker
+    participant Agent as Go Agent
+
+    UI->>API: Request workspace start
+    API->>API: Check project ownership and runtime
+    API->>Docker: Create or start workspace container
+    Docker-->>Agent: Start container entrypoint
+    Agent->>API: Connect and authenticate over WebSocket
+    API-->>Agent: Register workspace connection
+    API-->>UI: Workspace ready
+    UI->>API: File / terminal / execution request
+    API->>Agent: Forward supported operation
+    Agent-->>API: Result or output events
+    API-->>UI: Return result or stream events
 ```
 
----
+The workspace lifecycle is distinct from the project data lifecycle:
 
-## Security rules
+- **Container:** Runtime process and isolated environment. It can be stopped and recreated.
+- **Volume:** Persistent project data. It must not be deleted as part of ordinary container cleanup.
+- **Agent connection:** A live connection associated with a running workspace. It must be re-established after a container restart.
 
-User code is untrusted. These rules are not optional.
+## Local development
 
-**Access control**
-- Before every project action, check that the logged-in user owns the project. Without this, a user could open another user's files or terminal by changing an ID in the URL.
-- Check every file path with `safeJoin` so paths like `../../other_user/secret.txt` are rejected.
-- Skip symbolic links when reading the file tree.
+### Prerequisites
 
-**Sandbox**
-- Run Safe Boxes under gVisor (`runsc`). Plain Docker alone is not a strong enough boundary for untrusted code.
-- Set limits for CPU, memory, number of processes (stops fork bombs), disk, and run time.
-- Run as a non-root user, with a read-only root filesystem and no privileged mode.
-- Turn off outbound network access by default, or use an allowlist. Always block the cloud metadata address `169.254.169.254`.
-- Keep worker machines on a separate network from the database.
+- Node.js and npm
+- Docker Desktop / Docker Engine
+- PostgreSQL
+- Redis
 
-**Server**
-- Access to the Docker socket is very powerful. A hacked Server with Docker access can control the host. Keep the Server small, keep it updated, and never expose the Docker socket to Safe Boxes.
-- Never commit `.env` files or real secrets.
-- Set a size limit per project and per user.
+The Go toolchain is also useful when developing or testing the agent, although the agent normally runs inside a workspace image.
 
----
+### Install dependencies
 
-## Getting started
+From the repository root:
 
-**Requirements:** Node.js 20+, Go 1.22+, Docker, PostgreSQL, Redis.
-
-```bash
-# 1. Install dependencies
+```powershell
 cd server
 npm install
-
-# 2. Create your settings file
-cp ../.env.example ../.env       # then edit the values
-
-# 3. Start PostgreSQL and Redis (example using Docker Compose)
-docker compose -f ../deploy/docker-compose.yml up -d postgres redis
-
-# 4. Create the database tables
-npm run migrate                  # planned script
-
-# 5. Start the server in development mode
-npm run dev                      # planned script
 ```
 
-Build the Agent and a language image:
+### Configure environment
 
-```bash
-cd agent
-go build -o ../runtimes/base/agent ./cmd/agent
+Create the local environment file:
 
-cd ../runtimes/python
-docker build -t codeplatform/python .
+```powershell
+Copy-Item .env.example .env
 ```
 
-The scripts `migrate`, `dev`, `build`, and `start` are expected in `server/package.json`. Add them as you build each part.
+Fill in the required values from `.env.example` and the configuration validation in the source. In particular, configure the database, Redis, authentication, Docker, and agent connection settings.
 
----
+Do not commit `.env` or real credentials.
 
-## Environment variables
+### Start dependencies
 
-Copy `.env.example` to `.env`. Example values:
+Start the PostgreSQL and Redis services using the repository's local Docker setup. If your local development environment also uses MinIO, start that service as well.
 
-```env
-PORT=3000
-DATABASE_URL=postgres://user:password@localhost:5432/codeplatform
-REDIS_URL=redis://localhost:6379
-JWT_SECRET=change-this-to-a-long-random-string
+Verify service status:
 
-WORKSPACES_DIR=/data/workspaces
-BACKUP_DIR=/backup/workspaces
-PREVIEW_DOMAIN=run.yourdomain.com
-
-DOCKER_SOCKET=/var/run/docker.sock
-MAX_PROJECT_SIZE_MB=500
-IDLE_STOP_MINUTES=15
+```powershell
+docker ps -a
 ```
 
----
+### Prisma
 
-## Backups
+Use the Prisma scripts and configuration defined by the current server package. Prisma 7 uses the project's configured PostgreSQL adapter and generated client output.
 
-Backups protect user work if a disk fails. Start simple:
+Do not manually edit generated client files. After schema changes, run the repository's configured generation and migration workflow.
 
-```bash
-#!/bin/bash
-SRC=/data/workspaces
-DEST=/backup/workspaces        # second disk, USB drive, or a mounted folder
-DATE=$(date +%F)
+### Start the server
 
-mkdir -p "$DEST"
-tar --exclude='node_modules' --exclude='.git' --exclude='__pycache__' \
-    -czf "$DEST/workspaces-$DATE.tar.gz" -C "$SRC" .
+Use the scripts defined in `server/package.json`. For example, if the development script is named `dev`:
 
-# keep only the 7 newest backups
-ls -1t "$DEST"/workspaces-*.tar.gz | tail -n +8 | xargs -r rm --
+```powershell
+npm run dev
 ```
 
-Run it every night at 3 AM with cron:
+The server's configured port and agent WebSocket URL should be taken from the local environment configuration rather than assumed from this document.
 
+## Runtime images
+
+Workspace containers are created from language-specific images. The backend runtime mapping must agree with the tags used to build those images.
+
+The current image naming convention is:
+
+| Runtime | Image |
+|---|---|
+| Node | `runforge-node:latest` |
+| Python | `runforge-python:latest` |
+| Java | `runforge-java:latest` |
+| C++ | `runforge-cpp:latest` |
+| React | `runforge-react:latest` |
+
+Build an image from its runtime directory when that directory and Dockerfile are available. Example:
+
+```powershell
+docker build -t runforge-node:latest ./runtimes/node
 ```
-0 3 * * * /opt/backup.sh
+
+Repeat for the other configured runtimes. A runtime mapping in the server does not by itself guarantee that its image has been built on the local Docker host.
+
+## Data and persistence
+
+| Data | Storage |
+|---|---|
+| Users, projects, and application metadata | PostgreSQL |
+| Cache and queue state | Redis |
+| Project files | Persistent workspace volume |
+| Runtime processes | Workspace container |
+| Object data used by local infrastructure | MinIO, where configured |
+
+The project volume is the important persistence boundary. Stopping or removing a workspace container should not delete its volume unless the user explicitly deletes the project or an authorized cleanup operation intentionally removes its data.
+
+Avoid `docker volume prune` and `docker system prune --volumes` during normal development unless you have checked which data will be removed.
+
+## Security considerations
+
+User-submitted code is untrusted. Keep the following controls in place and strengthen them before public deployment:
+
+- Authenticate API and agent connections.
+- Check project ownership before project, file, workspace, and execution operations.
+- Validate and normalize file paths so requests cannot escape the project root.
+- Run workspace processes as a non-root user.
+- Apply CPU, memory, PID, and execution-time limits.
+- Avoid privileged containers and never mount the Docker socket into a workspace.
+- Keep the agent shared secret outside source control.
+- Restrict workspace network access according to the product's security requirements.
+- Keep the backend and its infrastructure dependencies patched.
+
+Docker is useful isolation, but it is not equivalent to a hardened multi-tenant sandbox. Do not expose arbitrary untrusted workloads publicly without additional isolation and host-level security review.
+
+## Troubleshooting
+
+### Workspace container exits
+
+Inspect the container logs:
+
+```powershell
+docker logs <container-name>
 ```
 
-A backup on the same disk as the originals does not protect against disk failure. Keep a copy elsewhere. Later, add free cloud storage (Backblaze B2 or Cloudflare R2) with `rclone`, and archive long-idle projects to object storage when the disk starts to fill.
+Inspect its state and exit details:
 
----
+```powershell
+docker inspect <container-name>
+```
 
-## Build order
+An exit code alone is not enough to identify the cause. Check the entrypoint output, agent startup, environment configuration, and backend agent connection logs.
 
-Test after each step.
+### Agent does not register
 
-1. `config`, `db`, and migrations
-2. `auth`
-3. `projects`
-4. `files`, with the safe path check
-5. `workspaces`, starting containers with Docker's built-in terminal option
-6. `terminal` gateway (WebSockets)
-7. Go `agent` and `runtimes`, once the first version works
-8. `preview` proxy for web apps
-9. Hardening: gVisor, quotas, rate limits
-10. Backups, then archive jobs
+Check that:
 
----
+- The agent WebSocket URL is reachable from the workspace container.
+- The shared secret matches on the server and agent.
+- The agent process starts successfully.
+- The server accepts the agent protocol version and workspace registration.
+- The workspace container can reach the backend on the configured network.
+
+### Project files appear missing
+
+Check that the expected persistent volume is attached to the workspace container and mounted at the expected workspace path. Do not delete or prune volumes while investigating.
+
+### Runtime image is missing
+
+Check local images:
+
+```powershell
+docker images
+```
+
+Build the missing image using its runtime Dockerfile and the tag expected by the backend.
+
+## Development checks
+
+For agent changes, run the Go test suite from the `agent/` directory:
+
+```powershell
+go test ./...
+```
+
+For server changes, use the lint, type-check, test, and build scripts that are actually present in `server/package.json`.
+
+Changes to the agent protocol, workspace lifecycle, runtime mappings, template files, or environment configuration should be reflected in the relevant documentation.
 
 ## License
 
-Add your license here.
+No license has been specified yet.
